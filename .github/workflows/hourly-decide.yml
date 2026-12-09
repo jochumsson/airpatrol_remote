@@ -1,0 +1,55 @@
+name: Hourly AirPatrol decide
+
+on:
+  schedule:
+    # XX:01 UTC every hour. Winter Stockholm = XX:02 local.
+    # For Stockholm local XX:01 year-round you'd need two seasonal crons;
+    # this keeps one simple schedule.
+    - cron: "1 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: airpatrol-hourly-decide
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q -r requirements.txt
+
+      - name: Configure git for report publish
+        run: |
+          git config user.name "airpatrol-hourly"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Decide + apply + publish report
+        env:
+          AIRPATROL_EMAIL: ${{ secrets.AIRPATROL_EMAIL }}
+          AIRPATROL_PASSWORD: ${{ secrets.AIRPATROL_PASSWORD }}
+          AIRPATROL_PRICE_AREA: ${{ secrets.AIRPATROL_PRICE_AREA }}
+          AIRPATROL_PUMP_KW: ${{ secrets.AIRPATROL_PUMP_KW }}
+          AIRPATROL_UNIT_ID: ${{ secrets.AIRPATROL_UNIT_ID }}
+          AIRPATROL_REPORT_BRANCH: main
+        run: |
+          set -euo pipefail
+          test -n "${AIRPATROL_EMAIL:-}"
+          test -n "${AIRPATROL_PASSWORD:-}"
+          python -m airpatrol_remote decide --apply --publish-report

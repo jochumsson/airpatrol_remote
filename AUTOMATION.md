@@ -1,73 +1,35 @@
-# Automation guide (cheap hourly)
+# Automation guide (hourly on `main`)
 
-> **Branching:** Repo default + Pages + report publish are all **`main`** only.
-> Cursor Automations still create a temporary working branch per run (platform behavior; cannot disable).
-> `--publish-report` writes **only** to `main`. If a test run shows ERROR in ~seconds with no output, re-trigger — that is a Cursor bootstrap failure, not the decide script.
+Use **GitHub Actions** for the hourly control loop. It runs on **`main` only**, needs no AI tokens, and updates `docs/` for GitHub Pages.
 
-## 1. Check in the code
+Cursor Automations are optional and have been unreliable here (platform ERROR before the script runs). Prefer Actions.
 
-Work on **`main`**. After changing the default branch in GitHub:
+## 1. One-time GitHub setup
 
-1. **Settings → General → Default branch** → `main`  
-2. Enable GitHub Pages: **Settings → Pages → Deploy from a branch**  
-   - Branch: **`main`**  
-   - Folder: **`/docs`** (not `/` — `/` shows the README)
+1. Repo default branch = **`main`**
+2. Pages: **Settings → Pages → Deploy from a branch → `main` / `/docs`**
+3. Add repository secrets (**Settings → Secrets and variables → Actions**):
 
-Secrets (Cloud Agent / Automation, all repos or this env):
+| Secret | Required | Purpose |
+|--------|----------|---------|
+| `AIRPATROL_EMAIL` | yes | AirPatrol login |
+| `AIRPATROL_PASSWORD` | yes | AirPatrol password |
+| `AIRPATROL_PRICE_AREA` | no | Default `SE3` |
+| `AIRPATROL_PUMP_KW` | no | Default `1.0` (SEK estimate) |
+| `AIRPATROL_UNIT_ID` | no | e.g. `47176` |
 
-| Name | Purpose |
-|------|---------|
-| `AIRPATROL_EMAIL` | AirPatrol login |
-| `AIRPATROL_PASSWORD` | AirPatrol password |
-| `AIRPATROL_PRICE_AREA` | Optional, default `SE3` |
-| `AIRPATROL_PUMP_KW` | Optional, default `1.0` (SEK estimate only) |
-| `AIRPATROL_UNIT_ID` | Optional, `47176` |
-| `AIRPATROL_REPORT_BRANCH` | Optional, default `main` (Pages source branch) |
+4. Workflow file: `.github/workflows/hourly-decide.yml`  
+   - Schedule: `1 * * * *` (every hour at minute 1 **UTC**)  
+   - Also runnable manually via **Actions → Hourly AirPatrol decide → Run workflow**
 
-## 2. One-shot cost test (do this before hourly)
+## 2. Test once (manual)
 
-**Settings**
+1. Open https://github.com/jochumsson/airpatrol_remote/actions/workflows/hourly-decide.yml  
+2. **Run workflow** → branch **`main`**  
+3. Wait for the green check  
+4. Confirm a new row in https://jochumsson.github.io/airpatrol_remote/ and a commit on `main` titled `Update AirPatrol decision report …`
 
-- Trigger: **Manual** (once)  
-- Repo: `jochumsson/airpatrol_remote`  
-- Branch: **`main`**  
-- Model: **Composer** (or the cheapest listed model)  
-- Spend limit: low (e.g. $5)
-
-**Prompt (dry-run cost probe — does not update the public report)**
-
-```text
-Do only this. No explanations beyond the final line.
-
-cd $REPO_ROOT || cd .
-python3 -m venv .venv && . .venv/bin/activate && pip -q install -r requirements.txt
-test -n "$AIRPATROL_EMAIL" && test -n "$AIRPATROL_PASSWORD"
-python -m airpatrol_remote decide --apply --dry-run
-echo DONE
-```
-
-Then open **Cursor → Usage**, note the run cost, estimate monthly: **`cost × 720`**.
-
-## 3. Hourly Automation (only if cost is acceptable)
-
-**Settings**
-
-- Trigger: **Schedule → cron `0 * * * *`** (top of hour; Cursor uses UTC unless `CRON_TZ=...` is accepted)  
-- Repo: `jochumsson/airpatrol_remote`  
-- Branch: **`main`**  
-- Model: **Composer / cheapest** every time  
-- Keep the prompt tiny (below)
-
-**Prompt (live apply + report publish)**
-
-```text
-Run exactly these commands. Do not analyze. Reply with one line only: ACTION=<heat|off|leave> SAVED_TODAY=<yes|no>.
-
-python3 -m venv .venv && . .venv/bin/activate && pip -q install -r requirements.txt
-python -m airpatrol_remote decide --apply --publish-report
-```
-
-What that does each hour:
+## 3. What each run does
 
 1. Read AirPatrol status  
 2. Fetch SE spot prices → low/high vs last 24h  
@@ -75,25 +37,8 @@ What that does each hour:
 4. Apply if needed  
 5. Append `docs/history.csv`  
 6. At Stockholm 00:xx, append previous-day `docs/savings.csv`  
-7. Commit `docs/` and push to **`main`** (`AIRPATROL_REPORT_BRANCH`) so GitHub Pages updates — even when the agent is on a temporary `cursor/bc-...` branch  
+7. Commit/push `docs/` to **`main`** for Pages  
 
-## 4. How to keep token cost low
+## 4. Cursor Automation (optional / not recommended)
 
-- Prefer **Composer** (or cheapest model); never Opus/Sonnet for this loop.  
-- Keep the prompt **command-only**; forbid long summaries.  
-- Avoid asking the agent to “review”, “explain”, or dump full JSON every hour.  
-- `--publish-report` needs git **push** rights to `main` in the Automation environment.  
-- If hourly AI cost is still too high: run the same two shell lines on a tiny always-on host / cron (no LLM). The CLI does not need an AI model.
-
-## 5. Safer first live hour
-
-Use this prompt once (manual) before enabling the schedule:
-
-```text
-Run exactly these commands. Reply with one line: ACTION=...
-
-python3 -m venv .venv && . .venv/bin/activate && pip -q install -r requirements.txt
-python -m airpatrol_remote decide --apply
-```
-
-Confirm the unit did what you expect in the AirPatrol app, then switch to the hourly prompt with `--publish-report`.
+If you still use Cursor Automations: repo default must be `main`. Cursor always creates a temporary working branch per run (cannot disable); `--publish-report` still writes only to `main`. Recent test runs failed inside Cursor before the shell started — use GitHub Actions instead.
