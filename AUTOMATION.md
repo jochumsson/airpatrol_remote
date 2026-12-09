@@ -9,25 +9,30 @@ Use this after secrets are set. Do **not** enable hourly until you know the per-
 | `AIRPATROL_EMAIL` | AirPatrol app email |
 | `AIRPATROL_PASSWORD` | AirPatrol app password |
 
-Optional: `AIRPATROL_UNIT_ID` if you have more than one unit.
+Optional: `AIRPATROL_UNIT_ID` (live unit id is `47176` if you want to pin it).
 
 ## Suggested Automation settings
 
-- Trigger: **Manual** / Run once  
+- Trigger: **Manual** / Run once (no schedule)  
 - Repo: `jochumsson/airpatrol_remote`  
-- Model: cheapest first-party (Composer)  
+- Model: **Composer** (or cheapest first-party / Auto)  
+- Tools / environment: Cloud Agent with repo secrets  
 - On-demand spend limit: low (e.g. $5) while testing  
+- Do **not** enable hourly yet
 
-## Prompt
+## Prompt (paste as-is)
 
 ```text
-Working directory is the repo root.
+ONE-SHOT COST TEST — dry-run only. Do not apply live set commands.
+
+Working directory: repo root.
 1. python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
-2. Ensure AIRPATROL_EMAIL and AIRPATROL_PASSWORD are set from secrets.
+2. Confirm secrets exist without printing values:
+   test -n "$AIRPATROL_EMAIL" && test -n "$AIRPATROL_PASSWORD"
 3. Run: python -m airpatrol_remote status
 4. Run: python -m airpatrol_remote decide --price 1.20 --apply --dry-run
-5. Do not send live set commands on this first run.
-6. Reply with the JSON from status + decide, and nothing else.
+5. Never run decide without --dry-run on this first cost-test run.
+6. Reply with only: (a) status JSON, (b) decide JSON, (c) one line noting that nothing was sent to the unit.
 ```
 
 ## After the run

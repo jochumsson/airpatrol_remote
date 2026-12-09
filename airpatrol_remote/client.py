@@ -2,15 +2,47 @@
 
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+from typing import Any, Awaitable, Callable, TypeVar
 
 from aiohttp import ClientSession
-from airpatrol.api import AirPatrolAPI
+from airpatrol.api import AirPatrolAPI, AirPatrolError
+
+T = TypeVar("T")
+
+# api.apsrvd.io /command is intermittently 502 (empty body) even when auth works.
+_DEFAULT_RETRIES = 5
+_DEFAULT_RETRY_DELAY_S = 1.5
 
 
 async def connect(session: ClientSession, email: str, password: str) -> AirPatrolAPI:
     """Authenticate with the AirPatrol cloud (same path as the app)."""
     return await AirPatrolAPI.authenticate(session, email, password)
+
+
+def _is_transient(exc: BaseException) -> bool:
+    msg = str(exc)
+    return any(code in msg for code in ("502", "503", "504"))
+
+
+async def _with_retries(
+    op: Callable[[], Awaitable[T]],
+    *,
+    retries: int = _DEFAULT_RETRIES,
+    delay_s: float = _DEFAULT_RETRY_DELAY_S,
+) -> T:
+    """Retry transient AirPatrol gateway errors (common on /command)."""
+    last: BaseException | None = None
+    for attempt in range(retries):
+        try:
+            return await op()
+        except AirPatrolError as exc:
+            last = exc
+            if not _is_transient(exc) or attempt == retries - 1:
+                raise
+            await asyncio.sleep(delay_s * (attempt + 1))
+    assert last is not None
+    raise last
 
 
 def summarize_unit(unit: dict[str, Any]) -> dict[str, Any]:
@@ -55,7 +87,7 @@ async def get_status(
     api: AirPatrolAPI, unit_id: str | None = None
 ) -> list[dict[str, Any]]:
     """Fetch status for all units, or one unit if unit_id is set."""
-    units = await api.get_data()
+    units = await _with_retries(api.get_data)
     summaries = [summarize_unit(unit) for unit in units]
     if unit_id:
         summaries = [s for s in summaries if s["unit_id"] == unit_id]
@@ -82,7 +114,7 @@ async def set_climate(
     fan_speed: min | max | auto
     swing: on | off
     """
-    climate = await api.get_unit_climate_data(unit_id)
+    climate = await _with_retries(lambda: api.get_unit_climate_data(unit_id))
     params = dict(climate.get("ParametersData") or {})
     changes: dict[str, Any] = {}
 
@@ -133,7 +165,7 @@ async def set_climate(
             "would_send": payload,
         }
 
-    result = await api.set_unit_climate_data(unit_id, payload)
+    result = await _with_retries(lambda: api.set_unit_climate_data(unit_id, payload))
     return {
         "dry_run": False,
         "unit_id": unit_id,

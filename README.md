@@ -69,12 +69,19 @@ Environment variables: `AIRPATROL_EMAIL`, `AIRPATROL_PASSWORD`, optional `AIRPAT
 5. Prompt (example):
 
 ```text
-Install deps with: pip install -r requirements.txt
-Export AIRPATROL_EMAIL and AIRPATROL_PASSWORD from secrets.
-Run: python -m airpatrol_remote decide --price 1.20 --apply --dry-run
-Then run without --dry-run only if the decision looks sane.
-Reply with the JSON output and a one-line summary of cost-relevant work done.
+ONE-SHOT COST TEST — dry-run only. Do not apply live set commands.
+
+Working directory: repo root.
+1. python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+2. Confirm secrets exist without printing values:
+   test -n "$AIRPATROL_EMAIL" && test -n "$AIRPATROL_PASSWORD"
+3. Run: python -m airpatrol_remote status
+4. Run: python -m airpatrol_remote decide --price 1.20 --apply --dry-run
+5. Never run decide without --dry-run on this first cost-test run.
+6. Reply with only: (a) status JSON, (b) decide JSON, (c) one line noting that nothing was sent to the unit.
 ```
+
+See `AUTOMATION.md` for full settings.
 
 6. **Run once**, open Usage, note the run cost, multiply by **720** for an hourly estimate.
 
@@ -91,4 +98,6 @@ Reply with the JSON output and a one-line summary of cost-relevant work done.
 python -m airpatrol_remote status
 ```
 
-If auth fails, check email/password and that the unit is already set up in the AirPatrol app.
+If auth fails, check email/password and that the unit is already set up in the AirPatrol app. Google OAuth alone will not work — the account needs an AirPatrol email+password.
+
+The cloud `/command` endpoint sometimes returns empty **502** responses; the CLI retries a few times automatically.
