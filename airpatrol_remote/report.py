@@ -10,10 +10,13 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from .savings import SAVINGS_FIELDS
+
 STOCKHOLM = ZoneInfo("Europe/Stockholm")
 DEFAULT_DOCS_DIR = Path("docs")
 MAX_CSV_ROWS = 20000
 PAGE_RECENT_ROWS = 48  # ~2 days at hourly cadence
+PAGE_SAVINGS_ROWS = 14
 
 CSV_FIELDS = [
     "ts_stockholm",
@@ -162,18 +165,24 @@ INDEX_HTML = """<!DOCTYPE html>
   <main>
     <h1>AirPatrol recent decisions</h1>
     <p class="lede">
-      Latest controller runs only. Full history for Excel and other tools lives in
-      <a href="history.csv"><code>history.csv</code></a> (download / open as spreadsheet).
+      Latest controller runs only. Full decision history:
+      <a href="history.csv"><code>history.csv</code></a>.
+      Daily savings vs always-on boost:
+      <a href="savings.csv"><code>savings.csv</code></a> (Excel-friendly).
     </p>
+    <div class="meta" id="savings-meta">Loading savings…</div>
+    <div class="panel" id="savings-wrap" style="margin-bottom:1.5rem"><div class="empty">Loading savings…</div></div>
     <div class="meta" id="meta">Loading…</div>
     <div class="panel" id="table-wrap"><div class="empty">Loading recent rows…</div></div>
     <footer>
-      Showing up to __PAGE_RECENT_ROWS__ newest rows · Full data:
-      <a href="history.csv">history.csv</a> · Times in Europe/Stockholm
+      Showing up to __PAGE_RECENT_ROWS__ newest decision rows and
+      __PAGE_SAVINGS_ROWS__ daily savings rows · Full data in CSV files ·
+      Europe/Stockholm
     </footer>
   </main>
   <script>
     const RECENT_LIMIT = __PAGE_RECENT_ROWS__;
+    const SAVINGS_LIMIT = __PAGE_SAVINGS_ROWS__;
     function fmtNum(v, digits=1) {
       if (v === null || v === undefined || v === "" || Number.isNaN(Number(v))) return "—";
       return Number(v).toFixed(digits);
@@ -217,7 +226,65 @@ INDEX_HTML = """<!DOCTYPE html>
         return obj;
       });
     }
+    async function loadSavings() {
+      try {
+        const res = await fetch("savings.csv", { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const all = parseCsv(await res.text());
+        const recent = all.slice(0, SAVINGS_LIMIT);
+        const latest = recent[0];
+        document.getElementById("savings-meta").innerHTML = latest ? `
+          <span class="pill">Last day <strong>${latest.day}</strong></span>
+          <span class="pill">Saved <strong>${fmtNum(latest.saved_pct, 1)}%</strong></span>
+          <span class="pill">Saved SEK <strong>${fmtNum(latest.saved_sek, 2)}</strong></span>
+          <span class="pill">On <strong>${fmtNum(latest.hours_on, 1)} h</strong> / ${fmtNum(latest.hours_total, 1)} h</span>
+          <span class="pill"><a href="savings.csv">Download savings CSV</a></span>
+        ` : `
+          <span class="pill">No daily savings yet</span>
+          <span class="pill"><a href="savings.csv">savings.csv</a></span>
+        `;
+        if (!recent.length) {
+          document.getElementById("savings-wrap").innerHTML =
+            `<div class="empty">Daily savings appear after the midnight run.</div>`;
+          return;
+        }
+        const rows = recent.map(e => `
+          <tr>
+            <td>${e.day || "—"}</td>
+            <td>${fmtNum(e.saved_pct, 1)}%</td>
+            <td>${fmtNum(e.saved_sek, 2)}</td>
+            <td>${fmtNum(e.baseline_sek, 2)}</td>
+            <td>${fmtNum(e.actual_sek, 2)}</td>
+            <td>${fmtNum(e.hours_on, 2)}</td>
+            <td>${fmtNum(e.hours_off, 2)}</td>
+            <td>${fmtNum(e.pump_kw, 2)}</td>
+          </tr>
+        `).join("");
+        document.getElementById("savings-wrap").innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>Day</th>
+                <th>Saved %</th>
+                <th>Saved SEK</th>
+                <th>Always-on SEK</th>
+                <th>Actual SEK</th>
+                <th>Hours on</th>
+                <th>Hours off</th>
+                <th>Assumed kW</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        `;
+      } catch (err) {
+        document.getElementById("savings-meta").textContent = "Could not load savings.csv";
+        document.getElementById("savings-wrap").innerHTML =
+          `<div class="empty">Failed to load savings.csv: ${err}</div>`;
+      }
+    }
     async function load() {
+      await loadSavings();
       let entries = [];
       try {
         const res = await fetch("history.csv", { cache: "no-store" });
@@ -235,7 +302,7 @@ INDEX_HTML = """<!DOCTYPE html>
         <span class="pill">Shown <strong>${recent.length}</strong> / ${entries.length} total</span>
         <span class="pill">Latest <strong>${recent[0] ? recent[0].ts_stockholm : "—"}</strong></span>
         <span class="pill">Action <strong>${recent[0] ? recent[0].action : "—"}</strong></span>
-        <span class="pill"><a href="history.csv">Download CSV</a></span>
+        <span class="pill"><a href="history.csv">Download decisions CSV</a></span>
       `;
       if (!recent.length) {
         document.getElementById("table-wrap").innerHTML =
@@ -278,7 +345,9 @@ INDEX_HTML = """<!DOCTYPE html>
   </script>
 </body>
 </html>
-""".replace("__PAGE_RECENT_ROWS__", str(PAGE_RECENT_ROWS))
+""".replace("__PAGE_RECENT_ROWS__", str(PAGE_RECENT_ROWS)).replace(
+    "__PAGE_SAVINGS_ROWS__", str(PAGE_SAVINGS_ROWS)
+)
 
 
 def ensure_docs(docs_dir: Path | None = None) -> Path:
@@ -290,6 +359,11 @@ def ensure_docs(docs_dir: Path | None = None) -> Path:
     if not csv_path.exists():
         with csv_path.open("w", encoding="utf-8", newline="") as fh:
             writer = csv.DictWriter(fh, fieldnames=CSV_FIELDS)
+            writer.writeheader()
+    savings_path = root / "savings.csv"
+    if not savings_path.exists():
+        with savings_path.open("w", encoding="utf-8", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=SAVINGS_FIELDS)
             writer.writeheader()
     # Drop legacy JSON log if present — CSV is the source of truth for tools.
     legacy = root / "history.json"

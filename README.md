@@ -118,6 +118,20 @@ Page: `https://<user>.github.io/airpatrol_remote/` · raw CSV: `.../history.csv`
 
 Note: Pages on a **private** repo needs GitHub Pro/Team (or make the repo public). No secrets in the CSV.
 
+### Daily savings (midnight)
+
+On the Stockholm **00:xx** hourly run, the controller writes **`docs/savings.csv`** for the **previous day**:
+
+- **Baseline** = cost if the pump had run **all day** at boost (spot × hours × `--pump-kw`)
+- **Actual** = same, but only for hours the decide history shows the unit **on**
+- **`saved_pct`** = \((baseline - actual) / baseline\) — independent of `--pump-kw`
+- **`saved_sek`** = estimate using assumed `--pump-kw` (default 1.0; spot only, excl. moms/nät)
+
+```bash
+# force compute for a given day (testing)
+python -m airpatrol_remote decide --force-daily-savings 2026-12-08 --no-fetch-price --price-band high
+```
+
 ## Local smoke test
 
 ```bash

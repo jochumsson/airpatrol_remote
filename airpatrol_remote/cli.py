@@ -16,7 +16,8 @@ from dotenv import load_dotenv
 from .client import UNIT_MIN_SETPOINT_C, connect, get_status, set_climate
 from .decide import decide_action
 from .prices import fetch_current_spot_sek
-from .report import publish_docs, record_decision
+from .report import ensure_docs, publish_docs, record_decision
+from .savings import DEFAULT_PUMP_KW, maybe_compute_previous_day_savings
 from .state import load_state, minutes_since, save_state
 from .thermal import DEFAULT_HEAT_RISE_C_PER_HOUR, apply_decision_to_state
 
@@ -149,7 +150,9 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
         saved = save_state(new_state, state_path)
 
         report_info: dict[str, Any] | None = None
+        savings_info: dict[str, Any] | None = None
         publish_info: dict[str, Any] | None = None
+        docs_dir = Path(args.docs_dir)
         if not args.no_record_report:
             price_for_report = {
                 **(price_info or {}),
@@ -162,10 +165,30 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
                 price=price_for_report,
                 applied=applied,
                 dry_run=bool(args.dry_run),
-                docs_dir=Path(args.docs_dir),
+                docs_dir=docs_dir,
             )
-            if args.publish_report:
-                publish_info = publish_docs(Path(args.docs_dir))
+
+        force_day = None
+        if args.force_daily_savings:
+            from datetime import date as date_cls
+
+            force_day = date_cls.fromisoformat(args.force_daily_savings)
+
+        if not args.no_daily_savings:
+            savings_info = await maybe_compute_previous_day_savings(
+                session,
+                docs_dir=docs_dir,
+                state=new_state,
+                price_area=args.price_area,
+                pump_kw=args.pump_kw,
+                force_day=force_day,
+            )
+            if savings_info is not None:
+                saved = save_state(new_state, state_path)
+                ensure_docs(docs_dir)
+
+        if args.publish_report:
+            publish_info = publish_docs(docs_dir)
 
     _print_json(
         {
@@ -177,6 +200,7 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
             "state_path": str(saved),
             "state": new_state,
             "report": report_info,
+            "daily_savings": savings_info,
             "publish": publish_info,
         }
     )
@@ -329,6 +353,26 @@ def build_parser() -> argparse.ArgumentParser:
         "--publish-report",
         action="store_true",
         help="git commit + push docs/ so GitHub Pages can serve the HTML report",
+    )
+    decide.add_argument(
+        "--pump-kw",
+        type=float,
+        default=float(os.environ.get("AIRPATROL_PUMP_KW", DEFAULT_PUMP_KW)),
+        help=(
+            "Assumed electrical draw kW while heating, for SEK savings estimates "
+            f"(default {DEFAULT_PUMP_KW}; %% savings do not depend on this)"
+        ),
+    )
+    decide.add_argument(
+        "--no-daily-savings",
+        action="store_true",
+        help="Skip midnight previous-day savings calculation",
+    )
+    decide.add_argument(
+        "--force-daily-savings",
+        metavar="YYYY-MM-DD",
+        default=None,
+        help="Compute/overwrite daily savings for this date (testing)",
     )
     return parser
 
