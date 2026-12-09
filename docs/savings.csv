@@ -1,2 +1,3 @@
 day,computed_at_stockholm,price_area,pump_kw,hours_total,hours_on,hours_off,baseline_sek,actual_sek,saved_sek,saved_pct,baseline_price_hours,actual_price_hours,note
+2026-12-09,2026-12-10 00:07:55 CET,SE3,1.0,24.0,4.0,20.0,50.77,6.28,44.48,87.6,50.7687,6.284,baseline=always-on at boost; actual=on-time from decide history; SEK uses assumed pump_kw * spot (excl. moms/nät); % is independent of pump_kw
 2026-12-08,2026-12-09 14:43:52 CET,SE3,1.0,24.0,0.0,24.0,35.55,0.0,35.55,100.0,35.5476,0.0,baseline=always-on at boost; actual=on-time from decide history; SEK uses assumed pump_kw * spot (excl. moms/nät); % is independent of pump_kw
