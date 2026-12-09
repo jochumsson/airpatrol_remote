@@ -40,25 +40,15 @@ python -m airpatrol_remote set --unit-id <ID> --mode heat --temp 20 --dry-run
 
 ### Decide (for Automations)
 
-Dry recommendation only:
+Fetches today’s spot price (SE3 by default) unless you pass `--price`:
 
 ```bash
-python -m airpatrol_remote decide --price 1.20
+python -m airpatrol_remote decide
+python -m airpatrol_remote decide --apply --dry-run
+python -m airpatrol_remote decide --price 0.70 --apply --dry-run
 ```
 
-Apply the decision:
-
-```bash
-python -m airpatrol_remote decide --price 1.20 --apply
-```
-
-Preview apply without sending:
-
-```bash
-python -m airpatrol_remote decide --price 1.20 --apply --dry-run
-```
-
-Environment variables: `AIRPATROL_EMAIL`, `AIRPATROL_PASSWORD`, optional `AIRPATROL_UNIT_ID`.
+Environment variables: `AIRPATROL_EMAIL`, `AIRPATROL_PASSWORD`, optional `AIRPATROL_UNIT_ID`, optional `AIRPATROL_PRICE_AREA` (SE1–SE4).
 
 ## Cursor Automation (cost test)
 
@@ -69,21 +59,78 @@ Environment variables: `AIRPATROL_EMAIL`, `AIRPATROL_PASSWORD`, optional `AIRPAT
 5. Prompt (example):
 
 ```text
-Install deps with: pip install -r requirements.txt
-Export AIRPATROL_EMAIL and AIRPATROL_PASSWORD from secrets.
-Run: python -m airpatrol_remote decide --price 1.20 --apply --dry-run
-Then run without --dry-run only if the decision looks sane.
-Reply with the JSON output and a one-line summary of cost-relevant work done.
+ONE-SHOT COST TEST — dry-run only. Do not apply live set commands.
+
+Working directory: repo root.
+1. python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+2. Confirm secrets exist without printing values:
+   test -n "$AIRPATROL_EMAIL" && test -n "$AIRPATROL_PASSWORD"
+3. Run: python -m airpatrol_remote status
+4. Run: python -m airpatrol_remote decide --apply --dry-run
+5. Never run decide without --dry-run on this first cost-test run.
+6. Reply with only: (a) status JSON, (b) decide JSON including price, (c) one line noting that nothing was sent to the unit.
 ```
+
+See `AUTOMATION.md` for full settings.
 
 6. **Run once**, open Usage, note the run cost, multiply by **720** for an hourly estimate.
 
-## Decision policy (v0)
+## Decision policy (hourly)
 
-- Heat if room temp &lt; `--heat-below` (default 18°C).  
-- High electricity price (`--price` ≥ 1.5 SEK/kWh) suppresses mild heating.  
-- Optional `--last-change-minutes-ago` enforces min on/off times to reduce short cycling (proxy for circulation / defrost stress).  
-- Defrost is **not** a clear API field yet — treat short-cycle guards as a stand-in until we learn more from live payloads.
+Designed for one wake-up per hour:
+
+| Rule | Default | Behavior |
+|------|---------|----------|
+| Hard floor | `--floor 10` | Room &lt; 10°C → **heat now**, even if price is high |
+| Maintain | `--maintain 12` | Room ≥ 12°C → **power off** (idle) |
+| Cheap heat | current spot ≤ **median of last 24h** | 10–12°C → **heat** (boost `--boost-temp 20`) |
+| Expensive | current spot > **median of last 24h** | Above floor → **do not heat** / turn off |
+
+Low/high are **relative to the last 24 hours** of SE spot prices (not fixed SEK/kWh). Optional `--price-low-percentile` / `--price-high-percentile` (default 50/50) can open a mid band.
+
+Idle is always **power off**. The unit’s minimum setpoint is ~16°C, so we never try to “set 12°C” on the device.
+
+### Sensor trust / house warm-up model
+
+AirPatrol’s room reading spikes when warm air hits the controller. The controller therefore:
+
+- **Trusts the sensor while the unit is off** (after a short post-heat settle)
+- **While heating**, estimates room temp from the last trusted off reading + `--heat-rise-per-hour` (default **1.5°C/h**, ~30 m²)
+- Persists anchors in `.airpatrol_state.json` (gitignored; override with `AIRPATROL_STATE_PATH`)
+
+Example: trusted 13°C at heat start, 30 minutes later → estimate ≈ 13.75°C even if the sensor says 24°C.
+
+## Decision report (CSV + GitHub Pages)
+
+Every `decide` run appends one row to **`docs/history.csv`** (Excel / Power Query / sheets friendly).  
+`docs/index.html` is only a viewer for the **latest ~48 rows** (~2 days hourly). Full history stays in the CSV.
+
+```bash
+# record only (local docs/)
+python -m airpatrol_remote decide --apply --dry-run
+
+# record + commit/push docs/ for publishing
+python -m airpatrol_remote decide --apply --dry-run --publish-report
+```
+
+Then enable **GitHub Pages**: Settings → Pages → branch → folder **`/docs`**.  
+Page: `https://<user>.github.io/airpatrol_remote/` · raw CSV: `.../history.csv`
+
+Note: Pages on a **private** repo needs GitHub Pro/Team (or make the repo public). No secrets in the CSV.
+
+### Daily savings (midnight)
+
+On the Stockholm **00:xx** hourly run, the controller writes **`docs/savings.csv`** for the **previous day**:
+
+- **Baseline** = cost if the pump had run **all day** at boost (spot × hours × `--pump-kw`)
+- **Actual** = same, but only for hours the decide history shows the unit **on**
+- **`saved_pct`** = \((baseline - actual) / baseline\) — independent of `--pump-kw`
+- **`saved_sek`** = estimate using assumed `--pump-kw` (default 1.0; spot only, excl. moms/nät)
+
+```bash
+# force compute for a given day (testing)
+python -m airpatrol_remote decide --force-daily-savings 2026-12-08 --no-fetch-price --price-band high
+```
 
 ## Local smoke test
 
@@ -91,4 +138,6 @@ Reply with the JSON output and a one-line summary of cost-relevant work done.
 python -m airpatrol_remote status
 ```
 
-If auth fails, check email/password and that the unit is already set up in the AirPatrol app.
+If auth fails, check email/password and that the unit is already set up in the AirPatrol app. Google OAuth alone will not work — the account needs an AirPatrol email+password.
+
+The cloud `/command` endpoint sometimes returns empty **502** responses; the CLI retries up to **2** times with slow backoff (5s, then 10s) so we do not hammer the gateway.

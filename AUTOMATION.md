@@ -1,38 +1,91 @@
-# One-shot Automation checklist
+# Automation guide (cheap hourly)
 
-Use this after secrets are set. Do **not** enable hourly until you know the per-run cost.
+## 1. Check in the code
 
-## Secrets
+1. Open PR: https://github.com/jochumsson/airpatrol_remote/pull/1  
+2. Review / merge it into `cursor/airpatrol-cli-4831` (PR base).  
+3. If you also use `main`, merge that branch into `main` afterward.  
+4. Enable GitHub Pages (optional): **Settings → Pages → Deploy from a branch → `/docs`**.
 
-| Name | Value |
-|------|--------|
-| `AIRPATROL_EMAIL` | AirPatrol app email |
-| `AIRPATROL_PASSWORD` | AirPatrol app password |
+Secrets (Cloud Agent / Automation, all repos or this env):
 
-Optional: `AIRPATROL_UNIT_ID` if you have more than one unit.
+| Name | Purpose |
+|------|---------|
+| `AIRPATROL_EMAIL` | AirPatrol login |
+| `AIRPATROL_PASSWORD` | AirPatrol password |
+| `AIRPATROL_PRICE_AREA` | Optional, default `SE3` |
+| `AIRPATROL_PUMP_KW` | Optional, default `1.0` (SEK estimate only) |
+| `AIRPATROL_UNIT_ID` | Optional, `47176` |
 
-## Suggested Automation settings
+## 2. One-shot cost test (do this before hourly)
 
-- Trigger: **Manual** / Run once  
+**Settings**
+
+- Trigger: **Manual** (once)  
 - Repo: `jochumsson/airpatrol_remote`  
-- Model: cheapest first-party (Composer)  
-- On-demand spend limit: low (e.g. $5) while testing  
+- Branch: the merged default / `cursor/airpatrol-cli-4831`  
+- Model: **Composer** (or the cheapest listed model)  
+- Spend limit: low (e.g. $5)
 
-## Prompt
+**Prompt (dry-run cost probe)**
 
 ```text
-Working directory is the repo root.
-1. python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
-2. Ensure AIRPATROL_EMAIL and AIRPATROL_PASSWORD are set from secrets.
-3. Run: python -m airpatrol_remote status
-4. Run: python -m airpatrol_remote decide --price 1.20 --apply --dry-run
-5. Do not send live set commands on this first run.
-6. Reply with the JSON from status + decide, and nothing else.
+Do only this. No explanations beyond the final line.
+
+cd $REPO_ROOT || cd .
+python3 -m venv .venv && . .venv/bin/activate && pip -q install -r requirements.txt
+test -n "$AIRPATROL_EMAIL" && test -n "$AIRPATROL_PASSWORD"
+python -m airpatrol_remote decide --apply --dry-run
+echo DONE
 ```
 
-## After the run
+Then open **Cursor → Usage**, note the run cost, estimate monthly: **`cost × 720`**.
 
-1. Open Cursor **Usage**  
-2. Note cost of this Automation run  
-3. Estimate monthly hourly cost: `cost × 720`  
-4. Only then consider a schedule
+## 3. Hourly Automation (only if cost is acceptable)
+
+**Settings**
+
+- Trigger: **Schedule → every hour** (or cron `0 * * * *`)  
+- Same repo/branch as above  
+- Model: **Composer / cheapest** every time  
+- Keep the prompt tiny (below) — the Python script does the real work; the agent should not “think”
+
+**Prompt (live apply + report publish)**
+
+```text
+Run exactly these commands. Do not analyze. Reply with one line only: ACTION=<heat|off|leave> SAVED_TODAY=<yes|no>.
+
+python3 -m venv .venv && . .venv/bin/activate && pip -q install -r requirements.txt
+python -m airpatrol_remote decide --apply --publish-report
+```
+
+What that does each hour:
+
+1. Read AirPatrol status  
+2. Fetch SE spot prices → low/high vs last 24h  
+3. Decide heat / off / leave (floor 10°C, maintain 12°C)  
+4. Apply if needed  
+5. Append `docs/history.csv`  
+6. At Stockholm 00:xx, append previous-day `docs/savings.csv`  
+7. Commit/push `docs/` for GitHub Pages  
+
+## 4. How to keep token cost low
+
+- Prefer **Composer** (or cheapest model); never Opus/Sonnet for this loop.  
+- Keep the prompt **command-only**; forbid long summaries.  
+- Avoid asking the agent to “review”, “explain”, or dump full JSON every hour.  
+- `--publish-report` needs git push rights in the Automation environment.  
+- If hourly AI cost is still too high: run the same two shell lines on a tiny always-on host / cron (no LLM). The CLI does not need an AI model.
+
+## 5. Safer first live hour
+
+Use this prompt once (manual) before enabling the schedule:
+
+```text
+Run exactly these commands. Reply with one line: ACTION=...
+
+python3 -m venv .venv && . .venv/bin/activate && pip -q install -r requirements.txt
+python -m airpatrol_remote decide --apply
+```
+
+Confirm the unit did what you expect in the AirPatrol app, then switch to the hourly prompt with `--publish-report`.

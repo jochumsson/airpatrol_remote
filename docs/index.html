@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AirPatrol — recent decisions</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg0: #e7eef2;
+      --bg1: #f7fafb;
+      --ink: #152028;
+      --muted: #5b6b76;
+      --line: #c5d0d8;
+      --heat: #b5451b;
+      --off: #2f5d50;
+      --leave: #6a7c89;
+      --high: #8a3b2b;
+      --low: #2f6b4f;
+      --card: rgba(255,255,255,0.72);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      font-family: "IBM Plex Sans", sans-serif;
+      background:
+        radial-gradient(1200px 500px at 10% -10%, #d8e8f0 0%, transparent 55%),
+        radial-gradient(900px 400px at 100% 0%, #f0e2d4 0%, transparent 50%),
+        linear-gradient(180deg, var(--bg0), var(--bg1));
+    }
+    main {
+      width: min(1100px, calc(100% - 2rem));
+      margin: 0 auto;
+      padding: 2.5rem 0 4rem;
+    }
+    h1 {
+      font-family: Fraunces, Georgia, serif;
+      font-weight: 700;
+      font-size: clamp(2rem, 4vw, 3rem);
+      letter-spacing: -0.02em;
+      margin: 0 0 0.35rem;
+    }
+    .lede {
+      color: var(--muted);
+      max-width: 42rem;
+      line-height: 1.5;
+      margin: 0 0 1.75rem;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.25rem;
+      margin-bottom: 1.5rem;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.35rem 0.7rem;
+      border: 1px solid var(--line);
+      background: var(--card);
+      backdrop-filter: blur(6px);
+    }
+    .pill strong { color: var(--ink); font-weight: 600; }
+    .panel {
+      border: 1px solid var(--line);
+      background: var(--card);
+      backdrop-filter: blur(8px);
+      overflow: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.75rem 0.85rem;
+      border-bottom: 1px solid var(--line);
+      white-space: nowrap;
+    }
+    th {
+      font-weight: 600;
+      color: var(--muted);
+      background: rgba(255,255,255,0.55);
+      position: sticky;
+      top: 0;
+    }
+    tr:hover td { background: rgba(21,32,40,0.03); }
+    .action {
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-size: 0.78rem;
+    }
+    .action-heat { color: var(--heat); }
+    .action-off { color: var(--off); }
+    .action-leave { color: var(--leave); }
+    .band-high { color: var(--high); font-weight: 600; }
+    .band-low { color: var(--low); font-weight: 600; }
+    .reason {
+      white-space: normal;
+      min-width: 16rem;
+      max-width: 28rem;
+      color: var(--muted);
+    }
+    .empty { padding: 2rem; color: var(--muted); }
+    footer {
+      margin-top: 1.25rem;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    a { color: var(--ink); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>AirPatrol recent decisions</h1>
+    <p class="lede">
+      Latest controller runs only. Full decision history:
+      <a href="history.csv"><code>history.csv</code></a>.
+      Daily savings vs always-on boost:
+      <a href="savings.csv"><code>savings.csv</code></a> (Excel-friendly).
+    </p>
+    <div class="meta" id="savings-meta">Loading savings…</div>
+    <div class="panel" id="savings-wrap" style="margin-bottom:1.5rem"><div class="empty">Loading savings…</div></div>
+    <div class="meta" id="meta">Loading…</div>
+    <div class="panel" id="table-wrap"><div class="empty">Loading recent rows…</div></div>
+    <footer>
+      Showing up to 48 newest decision rows and
+      14 daily savings rows · Full data in CSV files ·
+      Europe/Stockholm
+    </footer>
+  </main>
+  <script>
+    const RECENT_LIMIT = 48;
+    const SAVINGS_LIMIT = 14;
+    function fmtNum(v, digits=1) {
+      if (v === null || v === undefined || v === "" || Number.isNaN(Number(v))) return "—";
+      return Number(v).toFixed(digits);
+    }
+    function actionClass(a) {
+      if (a === "heat") return "action action-heat";
+      if (a === "off") return "action action-off";
+      return "action action-leave";
+    }
+    function bandClass(b) {
+      if (b === "high") return "band-high";
+      if (b === "low") return "band-low";
+      return "";
+    }
+    function parseCsv(text) {
+      const rows = [];
+      let row = [], cell = "", i = 0, inQuotes = false;
+      while (i < text.length) {
+        const c = text[i];
+        if (inQuotes) {
+          if (c === '"') {
+            if (text[i + 1] === '"') { cell += '"'; i += 2; continue; }
+            inQuotes = false; i++; continue;
+          }
+          cell += c; i++; continue;
+        }
+        if (c === '"') { inQuotes = true; i++; continue; }
+        if (c === ',') { row.push(cell); cell = ""; i++; continue; }
+        if (c === '\n') {
+          row.push(cell); rows.push(row); row = []; cell = ""; i++; continue;
+        }
+        if (c === '\r') { i++; continue; }
+        cell += c; i++;
+      }
+      if (cell.length || row.length) { row.push(cell); rows.push(row); }
+      if (!rows.length) return [];
+      const headers = rows[0];
+      return rows.slice(1).filter(r => r.some(v => v !== "")).map(r => {
+        const obj = {};
+        headers.forEach((h, idx) => { obj[h] = r[idx] ?? ""; });
+        return obj;
+      });
+    }
+    async function loadSavings() {
+      try {
+        const res = await fetch("savings.csv", { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const all = parseCsv(await res.text());
+        const recent = all.slice(0, SAVINGS_LIMIT);
+        const latest = recent[0];
+        document.getElementById("savings-meta").innerHTML = latest ? `
+          <span class="pill">Last day <strong>${latest.day}</strong></span>
+          <span class="pill">Saved <strong>${fmtNum(latest.saved_pct, 1)}%</strong></span>
+          <span class="pill">Saved SEK <strong>${fmtNum(latest.saved_sek, 2)}</strong></span>
+          <span class="pill">On <strong>${fmtNum(latest.hours_on, 1)} h</strong> / ${fmtNum(latest.hours_total, 1)} h</span>
+          <span class="pill"><a href="savings.csv">Download savings CSV</a></span>
+        ` : `
+          <span class="pill">No daily savings yet</span>
+          <span class="pill"><a href="savings.csv">savings.csv</a></span>
+        `;
+        if (!recent.length) {
+          document.getElementById("savings-wrap").innerHTML =
+            `<div class="empty">Daily savings appear after the midnight run.</div>`;
+          return;
+        }
+        const rows = recent.map(e => `
+          <tr>
+            <td>${e.day || "—"}</td>
+            <td>${fmtNum(e.saved_pct, 1)}%</td>
+            <td>${fmtNum(e.saved_sek, 2)}</td>
+            <td>${fmtNum(e.baseline_sek, 2)}</td>
+            <td>${fmtNum(e.actual_sek, 2)}</td>
+            <td>${fmtNum(e.hours_on, 2)}</td>
+            <td>${fmtNum(e.hours_off, 2)}</td>
+            <td>${fmtNum(e.pump_kw, 2)}</td>
+          </tr>
+        `).join("");
+        document.getElementById("savings-wrap").innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>Day</th>
+                <th>Saved %</th>
+                <th>Saved SEK</th>
+                <th>Always-on SEK</th>
+                <th>Actual SEK</th>
+                <th>Hours on</th>
+                <th>Hours off</th>
+                <th>Assumed kW</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        `;
+      } catch (err) {
+        document.getElementById("savings-meta").textContent = "Could not load savings.csv";
+        document.getElementById("savings-wrap").innerHTML =
+          `<div class="empty">Failed to load savings.csv: ${err}</div>`;
+      }
+    }
+    async function load() {
+      await loadSavings();
+      let entries = [];
+      try {
+        const res = await fetch("history.csv", { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        entries = parseCsv(await res.text());
+      } catch (err) {
+        document.getElementById("meta").textContent = "Could not load history.csv";
+        document.getElementById("table-wrap").innerHTML =
+          `<div class="empty">Failed to load history.csv: ${err}</div>`;
+        return;
+      }
+      // CSV is newest-first.
+      const recent = entries.slice(0, RECENT_LIMIT);
+      document.getElementById("meta").innerHTML = `
+        <span class="pill">Shown <strong>${recent.length}</strong> / ${entries.length} total</span>
+        <span class="pill">Latest <strong>${recent[0] ? recent[0].ts_stockholm : "—"}</strong></span>
+        <span class="pill">Action <strong>${recent[0] ? recent[0].action : "—"}</strong></span>
+        <span class="pill"><a href="history.csv">Download decisions CSV</a></span>
+      `;
+      if (!recent.length) {
+        document.getElementById("table-wrap").innerHTML =
+          `<div class="empty">No decisions recorded yet.</div>`;
+        return;
+      }
+      const rows = recent.map(e => `
+        <tr>
+          <td>${e.ts_stockholm || e.ts_utc || "—"}</td>
+          <td class="${actionClass(e.action)}">${e.action || "—"}</td>
+          <td>${fmtNum(e.sensor_c)}</td>
+          <td>${fmtNum(e.effective_c)}</td>
+          <td>${e.thermal_source || "—"}</td>
+          <td>${fmtNum(e.price_sek_per_kwh, 3)}</td>
+          <td class="${bandClass(e.price_band)}">${e.price_band || "—"}</td>
+          <td>${e.applied === "true" || e.applied === "True" ? "yes" : (e.dry_run === "true" || e.dry_run === "True" ? "dry-run" : "no")}</td>
+          <td class="reason">${e.reason || "—"}</td>
+        </tr>
+      `).join("");
+      document.getElementById("table-wrap").innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Action</th>
+              <th>Sensor °C</th>
+              <th>Effective °C</th>
+              <th>Temp source</th>
+              <th>Spot SEK</th>
+              <th>Band</th>
+              <th>Applied</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+    load();
+  </script>
+</body>
+</html>

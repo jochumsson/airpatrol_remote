@@ -2,15 +2,67 @@
 
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+from typing import Any, Awaitable, Callable, TypeVar
 
 from aiohttp import ClientSession
-from airpatrol.api import AirPatrolAPI
+from airpatrol.api import AirPatrolAPI, AirPatrolError
+
+from .decide import UNIT_MIN_SETPOINT_C
+
+T = TypeVar("T")
+
+# api.apsrvd.io /command is intermittently 502 (empty body) even when auth works.
+# Keep attempts few and spaced out — do not hammer the cloud gateway.
+_DEFAULT_ATTEMPTS = 3  # 1 try + up to 2 retries
+_DEFAULT_BASE_DELAY_S = 5.0
+_DEFAULT_MAX_DELAY_S = 20.0
+
+__all__ = [
+    "UNIT_MIN_SETPOINT_C",
+    "connect",
+    "get_status",
+    "set_climate",
+    "summarize_unit",
+]
 
 
 async def connect(session: ClientSession, email: str, password: str) -> AirPatrolAPI:
     """Authenticate with the AirPatrol cloud (same path as the app)."""
     return await AirPatrolAPI.authenticate(session, email, password)
+
+
+def _is_transient(exc: BaseException) -> bool:
+    msg = str(exc)
+    return any(code in msg for code in ("502", "503", "504"))
+
+
+def _backoff_seconds(attempt: int, base_delay_s: float, max_delay_s: float) -> float:
+    """Exponential backoff after failed attempt 0, 1, … (5s then 10s, capped)."""
+    return min(max_delay_s, base_delay_s * (2**attempt))
+
+
+async def _with_retries(
+    op: Callable[[], Awaitable[T]],
+    *,
+    attempts: int = _DEFAULT_ATTEMPTS,
+    base_delay_s: float = _DEFAULT_BASE_DELAY_S,
+    max_delay_s: float = _DEFAULT_MAX_DELAY_S,
+) -> T:
+    """Retry transient AirPatrol gateway errors with slow exponential backoff."""
+    if attempts < 1:
+        raise ValueError("attempts must be >= 1")
+    last: BaseException | None = None
+    for attempt in range(attempts):
+        try:
+            return await op()
+        except AirPatrolError as exc:
+            last = exc
+            if not _is_transient(exc) or attempt == attempts - 1:
+                raise
+            await asyncio.sleep(_backoff_seconds(attempt, base_delay_s, max_delay_s))
+    assert last is not None
+    raise last
 
 
 def summarize_unit(unit: dict[str, Any]) -> dict[str, Any]:
@@ -55,7 +107,7 @@ async def get_status(
     api: AirPatrolAPI, unit_id: str | None = None
 ) -> list[dict[str, Any]]:
     """Fetch status for all units, or one unit if unit_id is set."""
-    units = await api.get_data()
+    units = await _with_retries(api.get_data)
     summaries = [summarize_unit(unit) for unit in units]
     if unit_id:
         summaries = [s for s in summaries if s["unit_id"] == unit_id]
@@ -82,7 +134,7 @@ async def set_climate(
     fan_speed: min | max | auto
     swing: on | off
     """
-    climate = await api.get_unit_climate_data(unit_id)
+    climate = await _with_retries(lambda: api.get_unit_climate_data(unit_id))
     params = dict(climate.get("ParametersData") or {})
     changes: dict[str, Any] = {}
 
@@ -102,8 +154,11 @@ async def set_climate(
             changes["PumpPower"] = "on"
 
     if target_temp_c is not None:
-        if not 10 <= target_temp_c <= 30:
-            raise ValueError("target_temp_c must be between 10 and 30")
+        if not UNIT_MIN_SETPOINT_C <= target_temp_c <= 30:
+            raise ValueError(
+                f"target_temp_c must be between {UNIT_MIN_SETPOINT_C} and 30 "
+                "(AirPatrol unit minimum setpoint)"
+            )
         params["PumpTemp"] = f"{target_temp_c:.3f}"
         changes["PumpTemp"] = params["PumpTemp"]
 
@@ -133,7 +188,7 @@ async def set_climate(
             "would_send": payload,
         }
 
-    result = await api.set_unit_climate_data(unit_id, payload)
+    result = await _with_retries(lambda: api.set_unit_climate_data(unit_id, payload))
     return {
         "dry_run": False,
         "unit_id": unit_id,
