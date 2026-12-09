@@ -49,6 +49,9 @@ jobs:
           AIRPATROL_PUMP_KW: ${{ secrets.AIRPATROL_PUMP_KW }}
           AIRPATROL_UNIT_ID: ${{ secrets.AIRPATROL_UNIT_ID }}
           AIRPATROL_REPORT_BRANCH: main
+          # Persist thermal anchors on main with the CSV publish (fresh
+          # runners have no disk history between hourly jobs).
+          AIRPATROL_STATE_PATH: docs/controller_state.json
         run: |
           set -euo pipefail
           test -n "${AIRPATROL_EMAIL:-}"

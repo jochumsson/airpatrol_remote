@@ -32,12 +32,18 @@ Cursor Automations are optional and have been unreliable here (platform ERROR be
 ## 3. What each run does
 
 1. Read AirPatrol status  
-2. Fetch SE spot prices → low/high vs last 24h  
-3. Decide heat / off / leave (floor 10°C, maintain 12°C)  
-4. Apply if needed  
-5. Append `docs/history.csv`  
-6. At Stockholm 00:xx, append previous-day `docs/savings.csv`  
-7. Commit/push `docs/` to **`main`** for Pages  
+2. Load thermal state from `docs/controller_state.json` on `main` (last trusted °C, heat-start time)  
+3. Fetch SE spot prices → low/high vs last 24h  
+4. Decide heat / off / leave (floor 10°C, maintain 12°C) using **effective** temp  
+5. Apply if needed  
+6. Append `docs/history.csv`  
+7. At Stockholm 00:xx, append previous-day `docs/savings.csv`  
+8. Commit/push `docs/` (CSV + updated `controller_state.json`) to **`main`**  
+
+### Effective temperature history
+
+While the unit is **off**, the sensor is trusted and stored as `last_trusted_temp_c`.  
+While **heating**, the sensor often spikes; effective temp = last trusted + ~1.5°C/h since heat start (capped by sensor). That needs the state file across hours — without it, each Actions run would forget the anchor.
 
 ## 4. Cursor Automation (optional / not recommended)
 
