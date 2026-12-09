@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AirPatrol — decision log</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg0: #e7eef2;
+      --bg1: #f7fafb;
+      --ink: #152028;
+      --muted: #5b6b76;
+      --line: #c5d0d8;
+      --heat: #b5451b;
+      --off: #2f5d50;
+      --leave: #6a7c89;
+      --high: #8a3b2b;
+      --low: #2f6b4f;
+      --card: rgba(255,255,255,0.72);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      font-family: "IBM Plex Sans", sans-serif;
+      background:
+        radial-gradient(1200px 500px at 10% -10%, #d8e8f0 0%, transparent 55%),
+        radial-gradient(900px 400px at 100% 0%, #f0e2d4 0%, transparent 50%),
+        linear-gradient(180deg, var(--bg0), var(--bg1));
+    }
+    main {
+      width: min(1100px, calc(100% - 2rem));
+      margin: 0 auto;
+      padding: 2.5rem 0 4rem;
+    }
+    h1 {
+      font-family: Fraunces, Georgia, serif;
+      font-weight: 700;
+      font-size: clamp(2rem, 4vw, 3rem);
+      letter-spacing: -0.02em;
+      margin: 0 0 0.35rem;
+    }
+    .lede {
+      color: var(--muted);
+      max-width: 42rem;
+      line-height: 1.5;
+      margin: 0 0 1.75rem;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.25rem;
+      margin-bottom: 1.5rem;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.35rem 0.7rem;
+      border: 1px solid var(--line);
+      background: var(--card);
+      backdrop-filter: blur(6px);
+    }
+    .pill strong { color: var(--ink); font-weight: 600; }
+    .panel {
+      border: 1px solid var(--line);
+      background: var(--card);
+      backdrop-filter: blur(8px);
+      overflow: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.75rem 0.85rem;
+      border-bottom: 1px solid var(--line);
+      white-space: nowrap;
+    }
+    th {
+      font-weight: 600;
+      color: var(--muted);
+      background: rgba(255,255,255,0.55);
+      position: sticky;
+      top: 0;
+    }
+    tr:hover td { background: rgba(21,32,40,0.03); }
+    .action {
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-size: 0.78rem;
+    }
+    .action-heat { color: var(--heat); }
+    .action-off { color: var(--off); }
+    .action-leave { color: var(--leave); }
+    .band-high { color: var(--high); font-weight: 600; }
+    .band-low { color: var(--low); font-weight: 600; }
+    .reason {
+      white-space: normal;
+      min-width: 16rem;
+      max-width: 28rem;
+      color: var(--muted);
+    }
+    .empty {
+      padding: 2rem;
+      color: var(--muted);
+    }
+    footer {
+      margin-top: 1.25rem;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    a { color: var(--ink); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>AirPatrol decision log</h1>
+    <p class="lede">
+      Hourly frost/economy controller readings: sensor vs effective temperature,
+      electricity price band vs the last 24 hours, and the action taken.
+    </p>
+    <div class="meta" id="meta">Loading…</div>
+    <div class="panel" id="table-wrap"><div class="empty">Loading history…</div></div>
+    <footer>
+      Data: <code>history.json</code> · Times in Europe/Stockholm ·
+      Spot prices via elprisetjustnu.se
+    </footer>
+  </main>
+  <script>
+    function fmtNum(v, digits=1) {
+      if (v === null || v === undefined || Number.isNaN(v)) return "—";
+      return Number(v).toFixed(digits);
+    }
+    function actionClass(a) {
+      if (a === "heat") return "action action-heat";
+      if (a === "off") return "action action-off";
+      return "action action-leave";
+    }
+    function bandClass(b) {
+      if (b === "high") return "band-high";
+      if (b === "low") return "band-low";
+      return "";
+    }
+    async function load() {
+      let entries = [];
+      try {
+        const res = await fetch("history.json", { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        entries = Array.isArray(data.entries) ? data.entries : [];
+        const updated = data.updated_at_stockholm || data.updated_at || "—";
+        document.getElementById("meta").innerHTML = `
+          <span class="pill">Entries <strong>${entries.length}</strong></span>
+          <span class="pill">Updated <strong>${updated}</strong></span>
+          <span class="pill">Latest action <strong>${entries[0] ? entries[0].action : "—"}</strong></span>
+        `;
+      } catch (err) {
+        document.getElementById("meta").textContent = "Could not load history.json";
+        document.getElementById("table-wrap").innerHTML =
+          `<div class="empty">Failed to load history: ${err}</div>`;
+        return;
+      }
+      if (!entries.length) {
+        document.getElementById("table-wrap").innerHTML =
+          `<div class="empty">No decisions recorded yet.</div>`;
+        return;
+      }
+      const rows = entries.map(e => `
+        <tr>
+          <td>${e.ts_stockholm || e.ts_utc || "—"}</td>
+          <td class="${actionClass(e.action)}">${e.action || "—"}</td>
+          <td>${fmtNum(e.sensor_c)}</td>
+          <td>${fmtNum(e.effective_c)}</td>
+          <td>${e.thermal_source || "—"}</td>
+          <td>${fmtNum(e.price_sek_per_kwh, 3)}</td>
+          <td class="${bandClass(e.price_band)}">${e.price_band || "—"}</td>
+          <td>${e.applied ? "yes" : (e.dry_run ? "dry-run" : "no")}</td>
+          <td class="reason">${e.reason || "—"}</td>
+        </tr>
+      `).join("");
+      document.getElementById("table-wrap").innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Action</th>
+              <th>Sensor °C</th>
+              <th>Effective °C</th>
+              <th>Temp source</th>
+              <th>Spot SEK</th>
+              <th>Band</th>
+              <th>Applied</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+    load();
+  </script>
+</body>
+</html>

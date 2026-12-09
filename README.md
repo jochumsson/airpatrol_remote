@@ -100,6 +100,24 @@ AirPatrol’s room reading spikes when warm air hits the controller. The control
 
 Example: trusted 13°C at heat start, 30 minutes later → estimate ≈ 13.75°C even if the sensor says 24°C.
 
+## Decision report (GitHub Pages)
+
+Every `decide` run appends a snapshot to `docs/history.json` and keeps a readable page at `docs/index.html`.
+
+```bash
+# record only (local docs/)
+python -m airpatrol_remote decide --apply --dry-run
+
+# record + commit/push docs/ for publishing
+python -m airpatrol_remote decide --apply --dry-run --publish-report
+```
+
+Then enable **GitHub Pages** for this repo: Settings → Pages → Source **Deploy from a branch** → branch `main` (or your default) → folder **`/docs`**.
+
+Public URL shape: `https://<user>.github.io/airpatrol_remote/`
+
+Note: Pages on a **private** repo needs GitHub Pro/Team (or make the repo public). The HTML page loads `history.json` in the browser — no secrets are stored there.
+
 ## Local smoke test
 
 ```bash

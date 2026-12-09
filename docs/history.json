@@ -1,0 +1,34 @@
+{
+  "entries": [
+    {
+      "action": "leave",
+      "applied": false,
+      "changes": null,
+      "dry_run": true,
+      "effective_c": 10.56,
+      "estimated_c": 10.56,
+      "hours_heating": 0.0,
+      "mode": "off",
+      "price_area": "SE3",
+      "price_band": "high",
+      "price_sek_per_kwh": 2.72772,
+      "price_window_median": 1.98037,
+      "reason": "Effective 10.6C is between floor 10.0C and maintain 12.0C but price band is high; staying off",
+      "reasons": [
+        "effective=10.6C sensor=17.5C thermal=trusted_during_off_settle floor=10.0 maintain=12.0 boost=20.0 mode=off",
+        "thermal:off_settle sensor=17.46 keeping_trusted=10.56 minutes_off=3",
+        "price=2.728 SEK/kWh band=high (relative to last 24h)",
+        "price_high_skip_maintain",
+        "no_heat"
+      ],
+      "sensor_c": 17.46,
+      "thermal_source": "trusted_during_off_settle",
+      "ts_stockholm": "2026-12-09 14:35:04 CET",
+      "ts_utc": "2026-12-09T13:35:04.214087+00:00",
+      "unit_id": "47176",
+      "unit_name": "Controller 0"
+    }
+  ],
+  "updated_at": "2026-12-09T13:35:04.214104+00:00",
+  "updated_at_stockholm": "2026-12-09 14:35:04 CET"
+}

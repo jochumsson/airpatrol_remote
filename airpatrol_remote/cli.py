@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from .client import UNIT_MIN_SETPOINT_C, connect, get_status, set_climate
 from .decide import decide_action
 from .prices import fetch_current_spot_sek
+from .report import publish_docs, record_decision
 from .state import load_state, minutes_since, save_state
 from .thermal import DEFAULT_HEAT_RISE_C_PER_HOUR, apply_decision_to_state
 
@@ -147,6 +148,25 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
         )
         saved = save_state(new_state, state_path)
 
+        report_info: dict[str, Any] | None = None
+        publish_info: dict[str, Any] | None = None
+        if not args.no_record_report:
+            price_for_report = {
+                **(price_info or {}),
+                "sek_per_kwh": price,
+                "band": price_band,
+            }
+            report_info = record_decision(
+                status=unit,
+                decision=decision,
+                price=price_for_report,
+                applied=applied,
+                dry_run=bool(args.dry_run),
+                docs_dir=Path(args.docs_dir),
+            )
+            if args.publish_report:
+                publish_info = publish_docs(Path(args.docs_dir))
+
     _print_json(
         {
             "status": unit,
@@ -156,6 +176,8 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
             "applied": applied,
             "state_path": str(saved),
             "state": new_state,
+            "report": report_info,
+            "publish": publish_info,
         }
     )
     return 0
@@ -292,6 +314,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="With --apply, show the command without sending it",
+    )
+    decide.add_argument(
+        "--docs-dir",
+        default=os.environ.get("AIRPATROL_DOCS_DIR", "docs"),
+        help="Directory for the public decision report (default docs/)",
+    )
+    decide.add_argument(
+        "--no-record-report",
+        action="store_true",
+        help="Do not append this run to docs/history.json",
+    )
+    decide.add_argument(
+        "--publish-report",
+        action="store_true",
+        help="git commit + push docs/ so GitHub Pages can serve the HTML report",
     )
     return parser
 
