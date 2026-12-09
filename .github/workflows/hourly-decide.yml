@@ -2,10 +2,9 @@ name: Hourly AirPatrol decide
 
 on:
   schedule:
-    # Avoid :00/:01 UTC — GitHub often delays or drops jobs at top of hour.
-    # XX:17 UTC ≈ XX:18 Stockholm (CET) / XX:19 (CEST).
-    # Editing this cron re-registers the schedule on GitHub.
-    - cron: "17 * * * *"
+    # Every 30 min (diagnostic + resync push). Avoid :00/:01 UTC load.
+    # XX:17 / XX:47 UTC ≈ :18/:48 Stockholm (CET).
+    - cron: "17,47 * * * *"
   workflow_dispatch:
 
 permissions:
