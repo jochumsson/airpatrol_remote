@@ -8,6 +8,8 @@ from typing import Any, Awaitable, Callable, TypeVar
 from aiohttp import ClientSession
 from airpatrol.api import AirPatrolAPI, AirPatrolError
 
+from .decide import UNIT_MIN_SETPOINT_C
+
 T = TypeVar("T")
 
 # api.apsrvd.io /command is intermittently 502 (empty body) even when auth works.
@@ -15,6 +17,14 @@ T = TypeVar("T")
 _DEFAULT_ATTEMPTS = 3  # 1 try + up to 2 retries
 _DEFAULT_BASE_DELAY_S = 5.0
 _DEFAULT_MAX_DELAY_S = 20.0
+
+__all__ = [
+    "UNIT_MIN_SETPOINT_C",
+    "connect",
+    "get_status",
+    "set_climate",
+    "summarize_unit",
+]
 
 
 async def connect(session: ClientSession, email: str, password: str) -> AirPatrolAPI:
@@ -144,8 +154,11 @@ async def set_climate(
             changes["PumpPower"] = "on"
 
     if target_temp_c is not None:
-        if not 10 <= target_temp_c <= 30:
-            raise ValueError("target_temp_c must be between 10 and 30")
+        if not UNIT_MIN_SETPOINT_C <= target_temp_c <= 30:
+            raise ValueError(
+                f"target_temp_c must be between {UNIT_MIN_SETPOINT_C} and 30 "
+                "(AirPatrol unit minimum setpoint)"
+            )
         params["PumpTemp"] = f"{target_temp_c:.3f}"
         changes["PumpTemp"] = params["PumpTemp"]
 

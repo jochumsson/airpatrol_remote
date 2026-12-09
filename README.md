@@ -40,25 +40,15 @@ python -m airpatrol_remote set --unit-id <ID> --mode heat --temp 20 --dry-run
 
 ### Decide (for Automations)
 
-Dry recommendation only:
+Fetches today’s spot price (SE3 by default) unless you pass `--price`:
 
 ```bash
-python -m airpatrol_remote decide --price 1.20
+python -m airpatrol_remote decide
+python -m airpatrol_remote decide --apply --dry-run
+python -m airpatrol_remote decide --price 0.70 --apply --dry-run
 ```
 
-Apply the decision:
-
-```bash
-python -m airpatrol_remote decide --price 1.20 --apply
-```
-
-Preview apply without sending:
-
-```bash
-python -m airpatrol_remote decide --price 1.20 --apply --dry-run
-```
-
-Environment variables: `AIRPATROL_EMAIL`, `AIRPATROL_PASSWORD`, optional `AIRPATROL_UNIT_ID`.
+Environment variables: `AIRPATROL_EMAIL`, `AIRPATROL_PASSWORD`, optional `AIRPATROL_UNIT_ID`, optional `AIRPATROL_PRICE_AREA` (SE1–SE4).
 
 ## Cursor Automation (cost test)
 
@@ -76,21 +66,27 @@ Working directory: repo root.
 2. Confirm secrets exist without printing values:
    test -n "$AIRPATROL_EMAIL" && test -n "$AIRPATROL_PASSWORD"
 3. Run: python -m airpatrol_remote status
-4. Run: python -m airpatrol_remote decide --price 1.20 --apply --dry-run
+4. Run: python -m airpatrol_remote decide --apply --dry-run
 5. Never run decide without --dry-run on this first cost-test run.
-6. Reply with only: (a) status JSON, (b) decide JSON, (c) one line noting that nothing was sent to the unit.
+6. Reply with only: (a) status JSON, (b) decide JSON including price, (c) one line noting that nothing was sent to the unit.
 ```
 
 See `AUTOMATION.md` for full settings.
 
 6. **Run once**, open Usage, note the run cost, multiply by **720** for an hourly estimate.
 
-## Decision policy (v0)
+## Decision policy (hourly)
 
-- Heat if room temp &lt; `--heat-below` (default 18°C).  
-- High electricity price (`--price` ≥ 1.5 SEK/kWh) suppresses mild heating.  
-- Optional `--last-change-minutes-ago` enforces min on/off times to reduce short cycling (proxy for circulation / defrost stress).  
-- Defrost is **not** a clear API field yet — treat short-cycle guards as a stand-in until we learn more from live payloads.
+Designed for one wake-up per hour:
+
+| Rule | Default | Behavior |
+|------|---------|----------|
+| Hard floor | `--floor 10` | Room &lt; 10°C → **heat now**, even if price is high |
+| Maintain | `--maintain 12` | Room ≥ 12°C → **power off** (idle) |
+| Cheap heat | price ≤ `--price-low-below` (1.0) | 10–12°C → **heat** (boost setpoint `--boost-temp 20`) |
+| Expensive | price ≥ `--price-high-above` (1.5) | Above floor → **do not heat** / turn off |
+
+Idle is always **power off**. The unit’s minimum setpoint is ~16°C, so we never try to “set 12°C” on the device.
 
 ## Local smoke test
 

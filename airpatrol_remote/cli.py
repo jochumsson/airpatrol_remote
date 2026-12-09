@@ -12,8 +12,9 @@ from typing import Any
 from aiohttp import ClientSession
 from dotenv import load_dotenv
 
-from .client import connect, get_status, set_climate
+from .client import UNIT_MIN_SETPOINT_C, connect, get_status, set_climate
 from .decide import decide_action
+from .prices import fetch_current_spot_sek
 
 
 def _credentials() -> tuple[str, str]:
@@ -69,8 +70,16 @@ async def _cmd_set(args: argparse.Namespace) -> int:
 async def _cmd_decide(args: argparse.Namespace) -> int:
     email, password = _credentials()
     unit_id = _unit_id(args.unit_id)
+    price_info: dict[str, Any] | None = None
+    price = args.price
 
     async with ClientSession() as session:
+        if price is None and not args.no_fetch_price:
+            price_info = await fetch_current_spot_sek(
+                session, area=args.price_area
+            )
+            price = float(price_info["sek_per_kwh"])
+
         api = await connect(session, email, password)
         units = await get_status(api, unit_id)
         if not units:
@@ -82,11 +91,14 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
         unit = units[0]
         decision = decide_action(
             unit,
-            price_sek_per_kwh=args.price,
+            price_sek_per_kwh=price,
+            floor_c=args.floor,
+            maintain_c=args.maintain,
+            boost_setpoint_c=args.boost_temp,
+            price_low_below_sek=args.price_low_below,
+            price_high_above_sek=args.price_high_above,
             min_on_minutes=args.min_on_minutes,
             min_off_minutes=args.min_off_minutes,
-            target_temp_c=args.target_temp,
-            heat_below_c=args.heat_below,
             last_mode_change_minutes_ago=args.last_change_minutes_ago,
         )
 
@@ -104,6 +116,8 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
     _print_json(
         {
             "status": unit,
+            "price": price_info
+            or ({"sek_per_kwh": price, "source": "cli"} if price is not None else None),
             "decision": decision,
             "applied": applied,
         }
@@ -125,7 +139,11 @@ def build_parser() -> argparse.ArgumentParser:
     set_p.add_argument("--unit-id", help="Unit id (or AIRPATROL_UNIT_ID)")
     set_p.add_argument("--power", choices=["on", "off"])
     set_p.add_argument("--mode", choices=["heat", "cool"])
-    set_p.add_argument("--temp", type=float, help="Target temperature °C (10–30)")
+    set_p.add_argument(
+        "--temp",
+        type=float,
+        help=f"Target temperature °C ({UNIT_MIN_SETPOINT_C:.0f}–30)",
+    )
     set_p.add_argument("--fan", choices=["min", "max", "auto"])
     set_p.add_argument("--swing", choices=["on", "off"])
     set_p.add_argument(
@@ -136,26 +154,60 @@ def build_parser() -> argparse.ArgumentParser:
 
     decide = sub.add_parser(
         "decide",
-        help="Fetch status and recommend heat / off / leave (optional apply)",
+        help=(
+            "Hourly policy: keep above --floor, chase --maintain when price is "
+            "low, stay off when price is high (optional apply)"
+        ),
     )
     decide.add_argument("--unit-id", help="Unit id (or AIRPATROL_UNIT_ID)")
     decide.add_argument(
         "--price",
         type=float,
         default=None,
-        help="Electricity price SEK/kWh (optional decision input)",
+        help="Electricity spot SEK/kWh (if omitted, fetched for --price-area)",
     )
     decide.add_argument(
-        "--heat-below",
+        "--price-area",
+        default=os.environ.get("AIRPATROL_PRICE_AREA", "SE3"),
+        help="Nord Pool area SE1–SE4 when auto-fetching price (default SE3)",
+    )
+    decide.add_argument(
+        "--no-fetch-price",
+        action="store_true",
+        help="Do not auto-fetch price when --price is omitted",
+    )
+    decide.add_argument(
+        "--floor",
         type=float,
-        default=18.0,
-        help="Heat when room temp is below this °C (default 18)",
+        default=10.0,
+        help="Hard indoor floor °C — heat even if price is high (default 10)",
     )
     decide.add_argument(
-        "--target-temp",
+        "--maintain",
+        type=float,
+        default=12.0,
+        help="Soft maintain °C — heat when price is low (default 12)",
+    )
+    decide.add_argument(
+        "--boost-temp",
         type=float,
         default=20.0,
-        help="Target °C when deciding to heat (default 20)",
+        help=(
+            f"Setpoint sent when heating (default 20, min {UNIT_MIN_SETPOINT_C:.0f}; "
+            "unit cannot hold 12°C as a setpoint)"
+        ),
+    )
+    decide.add_argument(
+        "--price-low-below",
+        type=float,
+        default=1.0,
+        help="Treat price <= this SEK/kWh as low (default 1.0)",
+    )
+    decide.add_argument(
+        "--price-high-above",
+        type=float,
+        default=1.5,
+        help="Treat price >= this SEK/kWh as high (default 1.5)",
     )
     decide.add_argument(
         "--min-on-minutes",
