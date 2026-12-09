@@ -2,10 +2,10 @@ name: Hourly AirPatrol decide
 
 on:
   schedule:
-    # XX:01 UTC every hour. Winter Stockholm = XX:02 local.
-    # For Stockholm local XX:01 year-round you'd need two seasonal crons;
-    # this keeps one simple schedule.
-    - cron: "1 * * * *"
+    # Avoid :00/:01 UTC — GitHub often delays or drops jobs at top of hour.
+    # XX:17 UTC ≈ XX:18 Stockholm (CET) / XX:19 (CEST).
+    # Editing this cron re-registers the schedule on GitHub.
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -62,4 +62,6 @@ jobs:
               unset "$key"
             fi
           done
+          echo "event=${GITHUB_EVENT_NAME} schedule=${GITHUB_EVENT_PATH}"
+          date -u
           python -m airpatrol_remote decide --apply --publish-report

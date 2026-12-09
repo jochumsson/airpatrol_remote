@@ -19,8 +19,11 @@ Cursor Automations are optional and have been unreliable here (platform ERROR be
 | `AIRPATROL_UNIT_ID` | no | e.g. `47176` |
 
 4. Workflow file: `.github/workflows/hourly-decide.yml`  
-   - Schedule: `1 * * * *` (every hour at minute 1 **UTC**)  
-   - Also runnable manually via **Actions → Hourly AirPatrol decide → Run workflow**
+   - Schedule: `17 * * * *` (every hour at minute 17 **UTC** ≈ :18 Stockholm in winter)  
+   - Also runnable manually via **Actions → Hourly AirPatrol decide → Run workflow**  
+   - If schedules never appear: open the workflow → `…` menu → **Enable workflow**,  
+     and confirm **Settings → Actions → General** allows Actions. GitHub can drop  
+     top-of-hour crons; we avoid `:00`/`:01` for that reason.
 
 ## 2. Test once (manual)
 
