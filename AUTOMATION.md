@@ -31,7 +31,7 @@ Working directory: repo root.
    test -n "$AIRPATROL_EMAIL" && test -n "$AIRPATROL_PASSWORD"
 3. Run: python -m airpatrol_remote status
 4. Run: python -m airpatrol_remote decide --apply --dry-run --publish-report
-   (auto-fetches SE spot price; records docs/history.json; commits/pushes the HTML report)
+   (auto-fetches SE spot price; appends docs/history.csv; commits/pushes docs for Pages)
 5. Never run decide without --dry-run on this first cost-test run.
 6. Reply with only: (a) status JSON, (b) decide JSON including price, (c) report/publish result, (d) one line noting that nothing was sent to the unit.
 ```

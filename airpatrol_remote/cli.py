@@ -323,7 +323,7 @@ def build_parser() -> argparse.ArgumentParser:
     decide.add_argument(
         "--no-record-report",
         action="store_true",
-        help="Do not append this run to docs/history.json",
+        help="Do not append this run to docs/history.csv",
     )
     decide.add_argument(
         "--publish-report",

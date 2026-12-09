@@ -1,8 +1,8 @@
-"""Decision history for GitHub Pages reporting."""
+"""Decision history CSV + GitHub Pages HTML (recent rows only)."""
 
 from __future__ import annotations
 
-import json
+import csv
 import os
 import subprocess
 from datetime import datetime, timezone
@@ -12,14 +12,37 @@ from zoneinfo import ZoneInfo
 
 STOCKHOLM = ZoneInfo("Europe/Stockholm")
 DEFAULT_DOCS_DIR = Path("docs")
-MAX_HISTORY = 2000
+MAX_CSV_ROWS = 20000
+PAGE_RECENT_ROWS = 48  # ~2 days at hourly cadence
+
+CSV_FIELDS = [
+    "ts_stockholm",
+    "ts_utc",
+    "unit_id",
+    "unit_name",
+    "mode",
+    "sensor_c",
+    "effective_c",
+    "estimated_c",
+    "thermal_source",
+    "hours_heating",
+    "price_sek_per_kwh",
+    "price_band",
+    "price_area",
+    "price_window_median",
+    "action",
+    "applied",
+    "dry_run",
+    "changes",
+    "reason",
+]
 
 INDEX_HTML = """<!DOCTYPE html>
 <html lang="sv">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AirPatrol — decision log</title>
+  <title>AirPatrol — recent decisions</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -126,10 +149,7 @@ INDEX_HTML = """<!DOCTYPE html>
       max-width: 28rem;
       color: var(--muted);
     }
-    .empty {
-      padding: 2rem;
-      color: var(--muted);
-    }
+    .empty { padding: 2rem; color: var(--muted); }
     footer {
       margin-top: 1.25rem;
       color: var(--muted);
@@ -140,21 +160,22 @@ INDEX_HTML = """<!DOCTYPE html>
 </head>
 <body>
   <main>
-    <h1>AirPatrol decision log</h1>
+    <h1>AirPatrol recent decisions</h1>
     <p class="lede">
-      Hourly frost/economy controller readings: sensor vs effective temperature,
-      electricity price band vs the last 24 hours, and the action taken.
+      Latest controller runs only. Full history for Excel and other tools lives in
+      <a href="history.csv"><code>history.csv</code></a> (download / open as spreadsheet).
     </p>
     <div class="meta" id="meta">Loading…</div>
-    <div class="panel" id="table-wrap"><div class="empty">Loading history…</div></div>
+    <div class="panel" id="table-wrap"><div class="empty">Loading recent rows…</div></div>
     <footer>
-      Data: <code>history.json</code> · Times in Europe/Stockholm ·
-      Spot prices via elprisetjustnu.se
+      Showing up to __PAGE_RECENT_ROWS__ newest rows · Full data:
+      <a href="history.csv">history.csv</a> · Times in Europe/Stockholm
     </footer>
   </main>
   <script>
+    const RECENT_LIMIT = __PAGE_RECENT_ROWS__;
     function fmtNum(v, digits=1) {
-      if (v === null || v === undefined || Number.isNaN(v)) return "—";
+      if (v === null || v === undefined || v === "" || Number.isNaN(Number(v))) return "—";
       return Number(v).toFixed(digits);
     }
     function actionClass(a) {
@@ -167,31 +188,61 @@ INDEX_HTML = """<!DOCTYPE html>
       if (b === "low") return "band-low";
       return "";
     }
+    function parseCsv(text) {
+      const rows = [];
+      let row = [], cell = "", i = 0, inQuotes = false;
+      while (i < text.length) {
+        const c = text[i];
+        if (inQuotes) {
+          if (c === '"') {
+            if (text[i + 1] === '"') { cell += '"'; i += 2; continue; }
+            inQuotes = false; i++; continue;
+          }
+          cell += c; i++; continue;
+        }
+        if (c === '"') { inQuotes = true; i++; continue; }
+        if (c === ',') { row.push(cell); cell = ""; i++; continue; }
+        if (c === '\\n') {
+          row.push(cell); rows.push(row); row = []; cell = ""; i++; continue;
+        }
+        if (c === '\\r') { i++; continue; }
+        cell += c; i++;
+      }
+      if (cell.length || row.length) { row.push(cell); rows.push(row); }
+      if (!rows.length) return [];
+      const headers = rows[0];
+      return rows.slice(1).filter(r => r.some(v => v !== "")).map(r => {
+        const obj = {};
+        headers.forEach((h, idx) => { obj[h] = r[idx] ?? ""; });
+        return obj;
+      });
+    }
     async function load() {
       let entries = [];
       try {
-        const res = await fetch("history.json", { cache: "no-store" });
+        const res = await fetch("history.csv", { cache: "no-store" });
         if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
-        entries = Array.isArray(data.entries) ? data.entries : [];
-        const updated = data.updated_at_stockholm || data.updated_at || "—";
-        document.getElementById("meta").innerHTML = `
-          <span class="pill">Entries <strong>${entries.length}</strong></span>
-          <span class="pill">Updated <strong>${updated}</strong></span>
-          <span class="pill">Latest action <strong>${entries[0] ? entries[0].action : "—"}</strong></span>
-        `;
+        entries = parseCsv(await res.text());
       } catch (err) {
-        document.getElementById("meta").textContent = "Could not load history.json";
+        document.getElementById("meta").textContent = "Could not load history.csv";
         document.getElementById("table-wrap").innerHTML =
-          `<div class="empty">Failed to load history: ${err}</div>`;
+          `<div class="empty">Failed to load history.csv: ${err}</div>`;
         return;
       }
-      if (!entries.length) {
+      // CSV is newest-first.
+      const recent = entries.slice(0, RECENT_LIMIT);
+      document.getElementById("meta").innerHTML = `
+        <span class="pill">Shown <strong>${recent.length}</strong> / ${entries.length} total</span>
+        <span class="pill">Latest <strong>${recent[0] ? recent[0].ts_stockholm : "—"}</strong></span>
+        <span class="pill">Action <strong>${recent[0] ? recent[0].action : "—"}</strong></span>
+        <span class="pill"><a href="history.csv">Download CSV</a></span>
+      `;
+      if (!recent.length) {
         document.getElementById("table-wrap").innerHTML =
           `<div class="empty">No decisions recorded yet.</div>`;
         return;
       }
-      const rows = entries.map(e => `
+      const rows = recent.map(e => `
         <tr>
           <td>${e.ts_stockholm || e.ts_utc || "—"}</td>
           <td class="${actionClass(e.action)}">${e.action || "—"}</td>
@@ -200,7 +251,7 @@ INDEX_HTML = """<!DOCTYPE html>
           <td>${e.thermal_source || "—"}</td>
           <td>${fmtNum(e.price_sek_per_kwh, 3)}</td>
           <td class="${bandClass(e.price_band)}">${e.price_band || "—"}</td>
-          <td>${e.applied ? "yes" : (e.dry_run ? "dry-run" : "no")}</td>
+          <td>${e.applied === "true" || e.applied === "True" ? "yes" : (e.dry_run === "true" || e.dry_run === "True" ? "dry-run" : "no")}</td>
           <td class="reason">${e.reason || "—"}</td>
         </tr>
       `).join("");
@@ -227,20 +278,23 @@ INDEX_HTML = """<!DOCTYPE html>
   </script>
 </body>
 </html>
-"""
+""".replace("__PAGE_RECENT_ROWS__", str(PAGE_RECENT_ROWS))
 
 
 def ensure_docs(docs_dir: Path | None = None) -> Path:
     root = docs_dir or DEFAULT_DOCS_DIR
     root.mkdir(parents=True, exist_ok=True)
     index = root / "index.html"
-    if not index.exists() or "AirPatrol decision log" not in index.read_text(
-        encoding="utf-8"
-    ):
-        index.write_text(INDEX_HTML, encoding="utf-8")
-    history = root / "history.json"
-    if not history.exists():
-        _write_history(history, [])
+    index.write_text(INDEX_HTML, encoding="utf-8")
+    csv_path = root / "history.csv"
+    if not csv_path.exists():
+        with csv_path.open("w", encoding="utf-8", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=CSV_FIELDS)
+            writer.writeheader()
+    # Drop legacy JSON log if present — CSV is the source of truth for tools.
+    legacy = root / "history.json"
+    if legacy.exists():
+        legacy.unlink()
     return root
 
 
@@ -253,15 +307,15 @@ def record_decision(
     dry_run: bool,
     docs_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Append one decision snapshot and refresh docs/history.json + index.html."""
+    """Append one decision row to docs/history.csv and refresh the HTML shell."""
     root = ensure_docs(docs_dir)
-    history_path = root / "history.json"
-    entries = _read_history(history_path)
+    csv_path = root / "history.csv"
     now = datetime.now(timezone.utc)
     thermal = decision.get("thermal") or {}
+    changes = (applied or {}).get("changes")
     entry = {
-        "ts_utc": now.isoformat(),
         "ts_stockholm": now.astimezone(STOCKHOLM).strftime("%Y-%m-%d %H:%M:%S %Z"),
+        "ts_utc": now.isoformat(),
         "unit_id": status.get("unit_id"),
         "unit_name": status.get("name"),
         "mode": status.get("mode"),
@@ -276,20 +330,23 @@ def record_decision(
         "price_area": (price or {}).get("area"),
         "price_window_median": (price or {}).get("window_median"),
         "action": decision.get("action"),
-        "reason": decision.get("reason"),
-        "reasons": decision.get("reasons"),
         "applied": bool(applied) and not dry_run and not (applied or {}).get("dry_run"),
         "dry_run": bool(dry_run or (applied or {}).get("dry_run")),
-        "changes": (applied or {}).get("changes"),
+        "changes": _changes_cell(changes),
+        "reason": decision.get("reason"),
     }
-    entries.insert(0, entry)
-    entries = entries[:MAX_HISTORY]
-    _write_history(history_path, entries)
+
+    existing = _read_csv(csv_path)
+    existing.insert(0, {k: entry.get(k) for k in CSV_FIELDS})
+    existing = existing[:MAX_CSV_ROWS]
+    _write_csv(csv_path, existing)
     (root / "index.html").write_text(INDEX_HTML, encoding="utf-8")
     return {
         "docs_dir": str(root),
-        "history_path": str(history_path),
-        "entries": len(entries),
+        "history_path": str(csv_path),
+        "format": "csv",
+        "entries": len(existing),
+        "page_recent_rows": PAGE_RECENT_ROWS,
         "latest": entry,
     }
 
@@ -299,7 +356,7 @@ def publish_docs(
     *,
     message: str | None = None,
 ) -> dict[str, Any]:
-    """Commit and push docs/ so GitHub Pages can serve the report."""
+    """Commit and push docs/ so GitHub Pages can serve the HTML report."""
     root = ensure_docs(docs_dir)
     repo = Path.cwd()
     rel = os.path.relpath(root, repo)
@@ -334,12 +391,20 @@ def publish_docs(
     return {"published": True, "files": staged.splitlines(), "message": msg}
 
 
+def _changes_cell(changes: Any) -> str:
+    if not changes:
+        return ""
+    if isinstance(changes, dict):
+        return ";".join(f"{k}={v}" for k, v in sorted(changes.items()))
+    return str(changes)
+
+
 def _band_from_reasons(reasons: Any) -> str | None:
     if not isinstance(reasons, list):
         return None
     for item in reasons:
         text = str(item)
-        if "band=high" in text or text.endswith("band=high"):
+        if "band=high" in text:
             return "high"
         if "band=low" in text:
             return "low"
@@ -350,27 +415,17 @@ def _band_from_reasons(reasons: Any) -> str | None:
     return None
 
 
-def _read_history(path: Path) -> list[dict[str, Any]]:
+def _read_csv(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return []
-    if isinstance(data, dict) and isinstance(data.get("entries"), list):
-        return list(data["entries"])
-    if isinstance(data, list):
-        return list(data)
-    return []
+    with path.open("r", encoding="utf-8", newline="") as fh:
+        reader = csv.DictReader(fh)
+        return [dict(row) for row in reader]
 
 
-def _write_history(path: Path, entries: list[dict[str, Any]]) -> None:
-    now = datetime.now(timezone.utc)
-    payload = {
-        "updated_at": now.isoformat(),
-        "updated_at_stockholm": now.astimezone(STOCKHOLM).strftime(
-            "%Y-%m-%d %H:%M:%S %Z"
-        ),
-        "entries": entries,
-    }
-    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({k: row.get(k, "") for k in CSV_FIELDS})

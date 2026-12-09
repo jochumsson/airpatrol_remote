@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AirPatrol — decision log</title>
+  <title>AirPatrol — recent decisions</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -110,10 +110,7 @@
       max-width: 28rem;
       color: var(--muted);
     }
-    .empty {
-      padding: 2rem;
-      color: var(--muted);
-    }
+    .empty { padding: 2rem; color: var(--muted); }
     footer {
       margin-top: 1.25rem;
       color: var(--muted);
@@ -124,21 +121,22 @@
 </head>
 <body>
   <main>
-    <h1>AirPatrol decision log</h1>
+    <h1>AirPatrol recent decisions</h1>
     <p class="lede">
-      Hourly frost/economy controller readings: sensor vs effective temperature,
-      electricity price band vs the last 24 hours, and the action taken.
+      Latest controller runs only. Full history for Excel and other tools lives in
+      <a href="history.csv"><code>history.csv</code></a> (download / open as spreadsheet).
     </p>
     <div class="meta" id="meta">Loading…</div>
-    <div class="panel" id="table-wrap"><div class="empty">Loading history…</div></div>
+    <div class="panel" id="table-wrap"><div class="empty">Loading recent rows…</div></div>
     <footer>
-      Data: <code>history.json</code> · Times in Europe/Stockholm ·
-      Spot prices via elprisetjustnu.se
+      Showing up to 48 newest rows · Full data:
+      <a href="history.csv">history.csv</a> · Times in Europe/Stockholm
     </footer>
   </main>
   <script>
+    const RECENT_LIMIT = 48;
     function fmtNum(v, digits=1) {
-      if (v === null || v === undefined || Number.isNaN(v)) return "—";
+      if (v === null || v === undefined || v === "" || Number.isNaN(Number(v))) return "—";
       return Number(v).toFixed(digits);
     }
     function actionClass(a) {
@@ -151,31 +149,61 @@
       if (b === "low") return "band-low";
       return "";
     }
+    function parseCsv(text) {
+      const rows = [];
+      let row = [], cell = "", i = 0, inQuotes = false;
+      while (i < text.length) {
+        const c = text[i];
+        if (inQuotes) {
+          if (c === '"') {
+            if (text[i + 1] === '"') { cell += '"'; i += 2; continue; }
+            inQuotes = false; i++; continue;
+          }
+          cell += c; i++; continue;
+        }
+        if (c === '"') { inQuotes = true; i++; continue; }
+        if (c === ',') { row.push(cell); cell = ""; i++; continue; }
+        if (c === '\n') {
+          row.push(cell); rows.push(row); row = []; cell = ""; i++; continue;
+        }
+        if (c === '\r') { i++; continue; }
+        cell += c; i++;
+      }
+      if (cell.length || row.length) { row.push(cell); rows.push(row); }
+      if (!rows.length) return [];
+      const headers = rows[0];
+      return rows.slice(1).filter(r => r.some(v => v !== "")).map(r => {
+        const obj = {};
+        headers.forEach((h, idx) => { obj[h] = r[idx] ?? ""; });
+        return obj;
+      });
+    }
     async function load() {
       let entries = [];
       try {
-        const res = await fetch("history.json", { cache: "no-store" });
+        const res = await fetch("history.csv", { cache: "no-store" });
         if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
-        entries = Array.isArray(data.entries) ? data.entries : [];
-        const updated = data.updated_at_stockholm || data.updated_at || "—";
-        document.getElementById("meta").innerHTML = `
-          <span class="pill">Entries <strong>${entries.length}</strong></span>
-          <span class="pill">Updated <strong>${updated}</strong></span>
-          <span class="pill">Latest action <strong>${entries[0] ? entries[0].action : "—"}</strong></span>
-        `;
+        entries = parseCsv(await res.text());
       } catch (err) {
-        document.getElementById("meta").textContent = "Could not load history.json";
+        document.getElementById("meta").textContent = "Could not load history.csv";
         document.getElementById("table-wrap").innerHTML =
-          `<div class="empty">Failed to load history: ${err}</div>`;
+          `<div class="empty">Failed to load history.csv: ${err}</div>`;
         return;
       }
-      if (!entries.length) {
+      // CSV is newest-first.
+      const recent = entries.slice(0, RECENT_LIMIT);
+      document.getElementById("meta").innerHTML = `
+        <span class="pill">Shown <strong>${recent.length}</strong> / ${entries.length} total</span>
+        <span class="pill">Latest <strong>${recent[0] ? recent[0].ts_stockholm : "—"}</strong></span>
+        <span class="pill">Action <strong>${recent[0] ? recent[0].action : "—"}</strong></span>
+        <span class="pill"><a href="history.csv">Download CSV</a></span>
+      `;
+      if (!recent.length) {
         document.getElementById("table-wrap").innerHTML =
           `<div class="empty">No decisions recorded yet.</div>`;
         return;
       }
-      const rows = entries.map(e => `
+      const rows = recent.map(e => `
         <tr>
           <td>${e.ts_stockholm || e.ts_utc || "—"}</td>
           <td class="${actionClass(e.action)}">${e.action || "—"}</td>
@@ -184,7 +212,7 @@
           <td>${e.thermal_source || "—"}</td>
           <td>${fmtNum(e.price_sek_per_kwh, 3)}</td>
           <td class="${bandClass(e.price_band)}">${e.price_band || "—"}</td>
-          <td>${e.applied ? "yes" : (e.dry_run ? "dry-run" : "no")}</td>
+          <td>${e.applied === "true" || e.applied === "True" ? "yes" : (e.dry_run === "true" || e.dry_run === "True" ? "dry-run" : "no")}</td>
           <td class="reason">${e.reason || "—"}</td>
         </tr>
       `).join("");

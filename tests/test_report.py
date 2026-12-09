@@ -1,9 +1,9 @@
 from pathlib import Path
 
-from airpatrol_remote.report import ensure_docs, record_decision
+from airpatrol_remote.report import PAGE_RECENT_ROWS, ensure_docs, record_decision
 
 
-def test_record_decision_writes_history_and_index(tmp_path: Path):
+def test_record_decision_writes_csv_and_index(tmp_path: Path):
     docs = tmp_path / "docs"
     out = record_decision(
         status={
@@ -27,15 +27,22 @@ def test_record_decision_writes_history_and_index(tmp_path: Path):
         dry_run=True,
         docs_dir=docs,
     )
+    assert out["format"] == "csv"
     assert out["entries"] == 1
-    assert (docs / "history.json").exists()
+    assert out["page_recent_rows"] == PAGE_RECENT_ROWS
+    assert (docs / "history.csv").exists()
     assert (docs / "index.html").exists()
-    text = (docs / "history.json").read_text(encoding="utf-8")
+    assert not (docs / "history.json").exists()
+    text = (docs / "history.csv").read_text(encoding="utf-8")
     assert "leave" in text
     assert "Controller 0" in text
+    assert "sensor_c" in text.splitlines()[0]
 
 
-def test_ensure_docs_creates_files(tmp_path: Path):
+def test_ensure_docs_creates_csv(tmp_path: Path):
     docs = ensure_docs(tmp_path / "docs")
     assert (docs / "index.html").exists()
-    assert (docs / "history.json").exists()
+    assert (docs / "history.csv").exists()
+    html = (docs / "index.html").read_text(encoding="utf-8")
+    assert "history.csv" in html
+    assert "RECENT_LIMIT" in html
