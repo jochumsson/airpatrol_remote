@@ -83,8 +83,10 @@ Designed for one wake-up per hour:
 |------|---------|----------|
 | Hard floor | `--floor 10` | Room &lt; 10°C → **heat now**, even if price is high |
 | Maintain | `--maintain 12` | Room ≥ 12°C → **power off** (idle) |
-| Cheap heat | price ≤ `--price-low-below` (1.0) | 10–12°C → **heat** (boost setpoint `--boost-temp 20`) |
-| Expensive | price ≥ `--price-high-above` (1.5) | Above floor → **do not heat** / turn off |
+| Cheap heat | current spot ≤ **median of last 24h** | 10–12°C → **heat** (boost `--boost-temp 20`) |
+| Expensive | current spot > **median of last 24h** | Above floor → **do not heat** / turn off |
+
+Low/high are **relative to the last 24 hours** of SE spot prices (not fixed SEK/kWh). Optional `--price-low-percentile` / `--price-high-percentile` (default 50/50) can open a mid band.
 
 Idle is always **power off**. The unit’s minimum setpoint is ~16°C, so we never try to “set 12°C” on the device.
 

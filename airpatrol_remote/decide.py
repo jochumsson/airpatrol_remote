@@ -19,28 +19,28 @@ UNIT_MIN_SETPOINT_C = 16.0
 def decide_action(
     status: dict[str, Any],
     *,
+    price_band: str | None = None,
     price_sek_per_kwh: float | None = None,
     floor_c: float = 10.0,
     maintain_c: float = 12.0,
     boost_setpoint_c: float = 20.0,
-    price_low_below_sek: float = 1.0,
-    price_high_above_sek: float = 1.5,
     min_on_minutes: int = 45,
     min_off_minutes: int = 30,
     last_mode_change_minutes_ago: int | None = None,
-    # Deprecated aliases kept so old CLI flags keep working during transition.
+    # Deprecated aliases kept so old callers keep working during transition.
     target_temp_c: float | None = None,
     heat_below_c: float | None = None,
-    expensive_above_sek: float | None = None,
 ) -> dict[str, Any]:
-    """Return action leave|heat|off plus optional set fields."""
+    """Return action leave|heat|off plus optional set fields.
+
+    ``price_band`` must be relative to the last 24h spot window:
+    ``low`` / ``mid`` / ``high`` / ``unknown``. Absolute SEK thresholds are not used.
+    """
     if target_temp_c is not None:
         boost_setpoint_c = target_temp_c
     if heat_below_c is not None:
         # Old flag meant "heat below this comfort temp"; map to maintain.
         maintain_c = heat_below_c
-    if expensive_above_sek is not None:
-        price_high_above_sek = expensive_above_sek
 
     if maintain_c <= floor_c:
         raise ValueError("maintain_c must be greater than floor_c")
@@ -49,8 +49,10 @@ def decide_action(
             f"boost_setpoint_c must be >= {UNIT_MIN_SETPOINT_C} "
             "(AirPatrol unit minimum)"
         )
-    if price_low_below_sek > price_high_above_sek:
-        raise ValueError("price_low_below_sek must be <= price_high_above_sek")
+
+    band = (price_band or "unknown").lower().strip()
+    if band not in {"low", "mid", "high", "unknown"}:
+        raise ValueError("price_band must be low|mid|high|unknown")
 
     room = status.get("room_temp_c")
     mode = status.get("mode") or "off"
@@ -67,18 +69,14 @@ def decide_action(
             reasons=reasons + ["missing_room_temp"],
         )
 
-    price_band = _price_band(
-        price_sek_per_kwh,
-        low_below=price_low_below_sek,
-        high_above=price_high_above_sek,
-    )
     if price_sek_per_kwh is None:
-        reasons.append("price=unknown")
+        reasons.append(f"price_band={band} (relative to last 24h)")
     else:
         reasons.append(
-            f"price={price_sek_per_kwh:.3f} SEK/kWh band={price_band} "
-            f"(low<={price_low_below_sek:.2f} high>={price_high_above_sek:.2f})"
+            f"price={price_sek_per_kwh:.3f} SEK/kWh band={band} "
+            "(relative to last 24h)"
         )
+    price_band = band
 
     # 1) Hard floor: always heat, even when price is high.
     if room < floor_c:
@@ -214,18 +212,6 @@ def decide_action(
         ),
         reasons=reasons + ["no_heat"],
     )
-
-
-def _price_band(
-    price: float | None, *, low_below: float, high_above: float
-) -> str:
-    if price is None:
-        return "unknown"
-    if price <= low_below:
-        return "low"
-    if price >= high_above:
-        return "high"
-    return "mid"
 
 
 def _heat(

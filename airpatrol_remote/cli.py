@@ -72,13 +72,21 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
     unit_id = _unit_id(args.unit_id)
     price_info: dict[str, Any] | None = None
     price = args.price
+    price_band = args.price_band
 
     async with ClientSession() as session:
-        if price is None and not args.no_fetch_price:
+        if price_band is None and not args.no_fetch_price:
             price_info = await fetch_current_spot_sek(
-                session, area=args.price_area
+                session,
+                area=args.price_area,
+                low_percentile=args.price_low_percentile,
+                high_percentile=args.price_high_percentile,
             )
-            price = float(price_info["sek_per_kwh"])
+            price_band = str(price_info["band"])
+            if price is None:
+                price = float(price_info["sek_per_kwh"])
+        if price_band is None:
+            price_band = "unknown"
 
         api = await connect(session, email, password)
         units = await get_status(api, unit_id)
@@ -91,12 +99,11 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
         unit = units[0]
         decision = decide_action(
             unit,
+            price_band=price_band,
             price_sek_per_kwh=price,
             floor_c=args.floor,
             maintain_c=args.maintain,
             boost_setpoint_c=args.boost_temp,
-            price_low_below_sek=args.price_low_below,
-            price_high_above_sek=args.price_high_above,
             min_on_minutes=args.min_on_minutes,
             min_off_minutes=args.min_off_minutes,
             last_mode_change_minutes_ago=args.last_change_minutes_ago,
@@ -164,7 +171,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--price",
         type=float,
         default=None,
-        help="Electricity spot SEK/kWh (if omitted, fetched for --price-area)",
+        help="Override current spot SEK/kWh for logging/tests (band still from 24h)",
+    )
+    decide.add_argument(
+        "--price-band",
+        choices=["low", "mid", "high", "unknown"],
+        default=None,
+        help="Override relative band (otherwise computed vs last 24h)",
     )
     decide.add_argument(
         "--price-area",
@@ -172,9 +185,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="Nord Pool area SE1–SE4 when auto-fetching price (default SE3)",
     )
     decide.add_argument(
+        "--price-low-percentile",
+        type=float,
+        default=50.0,
+        help="Current price <= this percentile of last 24h => low (default 50)",
+    )
+    decide.add_argument(
+        "--price-high-percentile",
+        type=float,
+        default=50.0,
+        help="Current price >= this percentile of last 24h => high (default 50)",
+    )
+    decide.add_argument(
         "--no-fetch-price",
         action="store_true",
-        help="Do not auto-fetch price when --price is omitted",
+        help="Do not auto-fetch 24h prices (band becomes unknown unless --price-band)",
     )
     decide.add_argument(
         "--floor",
@@ -196,18 +221,6 @@ def build_parser() -> argparse.ArgumentParser:
             f"Setpoint sent when heating (default 20, min {UNIT_MIN_SETPOINT_C:.0f}; "
             "unit cannot hold 12°C as a setpoint)"
         ),
-    )
-    decide.add_argument(
-        "--price-low-below",
-        type=float,
-        default=1.0,
-        help="Treat price <= this SEK/kWh as low (default 1.0)",
-    )
-    decide.add_argument(
-        "--price-high-above",
-        type=float,
-        default=1.5,
-        help="Treat price >= this SEK/kWh as high (default 1.5)",
     )
     decide.add_argument(
         "--min-on-minutes",
