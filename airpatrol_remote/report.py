@@ -454,18 +454,8 @@ def publish_docs(
         f"{datetime.now(STOCKHOLM).strftime('%Y-%m-%d %H:%M %Z')}"
     )
 
-    # Keep a commit on the Automation's own branch (visible in the agent run).
-    subprocess.run(["git", "add", "--", rel], check=True, cwd=repo)
-    staged = subprocess.run(
-        ["git", "diff", "--cached", "--name-only", "--", rel],
-        check=True,
-        cwd=repo,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
-    if staged:
-        subprocess.run(["git", "commit", "-m", msg], check=True, cwd=repo)
-
+    # Only commit on the Pages branch (main). Do not create commits on Cursor's
+    # ephemeral working branch — that caused divergent histories and confusion.
     fetch = subprocess.run(
         ["git", "fetch", "origin", branch],
         cwd=repo,

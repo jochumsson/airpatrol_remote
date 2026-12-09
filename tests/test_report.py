@@ -76,11 +76,6 @@ def test_publish_docs_syncs_via_worktree_onto_report_branch(tmp_path: Path, monk
             stdout = ""
             stderr = ""
 
-        # Local staging on agent branch
-        if cmd[:3] == ["git", "diff", "--cached"] and cwd == repo:
-            Result.stdout = "docs/history.csv\n"
-            return Result()
-
         # Worktree add creates the directory so copytree can run
         if cmd[:3] == ["git", "worktree", "add"]:
             work = Path(cmd[cmd.index("--detach") + 1])
@@ -88,7 +83,7 @@ def test_publish_docs_syncs_via_worktree_onto_report_branch(tmp_path: Path, monk
             return Result()
 
         # Staging inside worktree after copy
-        if cmd[:3] == ["git", "diff", "--cached"] and cwd != repo:
+        if cmd[:3] == ["git", "diff", "--cached"]:
             Result.stdout = "docs/history.csv\n"
             return Result()
 

@@ -1,8 +1,8 @@
 # Automation guide (cheap hourly)
 
-> **Critical:** The repo default branch is still `cursor/airpatrol-cli-4831` until you change it.
-> Set **Settings → General → Default branch → `main`**, and set the Automation's branch to **`main`**.
-> Otherwise hourly runs use old code and never update the public `docs/` page.
+> **Branching:** Repo default + Pages + report publish are all **`main`** only.
+> Cursor Automations still create a temporary working branch per run (platform behavior; cannot disable).
+> `--publish-report` writes **only** to `main`. If a test run shows ERROR in ~seconds with no output, re-trigger — that is a Cursor bootstrap failure, not the decide script.
 
 ## 1. Check in the code
 
