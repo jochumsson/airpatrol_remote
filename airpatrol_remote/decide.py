@@ -6,11 +6,17 @@ Requirements this module encodes:
 - Do not heat when price is high, unless below the hard floor.
 - Idle means power OFF. The unit's setpoint floor is ~16°C, so we never
   "park" at 12°C on the device; we boost (default 20°C) or turn off.
+
+Room temperature: trust the AirPatrol sensor while off; while heating, use a
+slow house warm-up model (~1–2°C/h for ~30 m²) from the last trusted reading
+so discharge-air spikes (e.g. 24°C after 30 min) do not stop the run early.
 """
 
 from __future__ import annotations
 
 from typing import Any
+
+from .thermal import DEFAULT_HEAT_RISE_C_PER_HOUR, estimate_room_temp
 
 # AirPatrol WiFi rejects / clamps setpoints below this.
 UNIT_MIN_SETPOINT_C = 16.0
@@ -27,6 +33,8 @@ def decide_action(
     min_on_minutes: int = 45,
     min_off_minutes: int = 30,
     last_mode_change_minutes_ago: int | None = None,
+    state: dict[str, Any] | None = None,
+    heat_rise_c_per_hour: float = DEFAULT_HEAT_RISE_C_PER_HOUR,
     # Deprecated aliases kept so old callers keep working during transition.
     target_temp_c: float | None = None,
     heat_below_c: float | None = None,
@@ -39,7 +47,6 @@ def decide_action(
     if target_temp_c is not None:
         boost_setpoint_c = target_temp_c
     if heat_below_c is not None:
-        # Old flag meant "heat below this comfort temp"; map to maintain.
         maintain_c = heat_below_c
 
     if maintain_c <= floor_c:
@@ -49,24 +56,44 @@ def decide_action(
             f"boost_setpoint_c must be >= {UNIT_MIN_SETPOINT_C} "
             "(AirPatrol unit minimum)"
         )
+    if heat_rise_c_per_hour < 0:
+        raise ValueError("heat_rise_c_per_hour must be >= 0")
 
     band = (price_band or "unknown").lower().strip()
     if band not in {"low", "mid", "high", "unknown"}:
         raise ValueError("price_band must be low|mid|high|unknown")
 
-    room = status.get("room_temp_c")
+    sensor = status.get("room_temp_c")
     mode = status.get("mode") or "off"
     on = mode != "off"
+    thermal = estimate_room_temp(
+        sensor_c=sensor if sensor is None else float(sensor),
+        unit_on=on,
+        state=state,
+        heat_rise_c_per_hour=heat_rise_c_per_hour,
+    )
+    room = thermal.get("effective_c")
+
     reasons: list[str] = [
-        f"room={_fmt(room)} floor={floor_c:.1f} maintain={maintain_c:.1f} "
+        f"effective={_fmt(room)} sensor={_fmt(sensor)} "
+        f"thermal={thermal.get('source')} "
+        f"floor={floor_c:.1f} maintain={maintain_c:.1f} "
         f"boost={boost_setpoint_c:.1f} mode={mode}"
     ]
+    if thermal.get("hours_heating"):
+        reasons.append(
+            f"heating_for={thermal['hours_heating']}h "
+            f"rise={heat_rise_c_per_hour:.2f}C/h "
+            f"estimated={_fmt(thermal.get('estimated_c'))}"
+        )
+    reasons.extend(f"thermal:{n}" for n in thermal.get("notes") or [])
 
     if room is None:
         return _decision(
             "leave",
             reason="No room temperature available; refusing to change state",
             reasons=reasons + ["missing_room_temp"],
+            thermal=thermal,
         )
 
     if price_sek_per_kwh is None:
@@ -87,6 +114,7 @@ def decide_action(
             min_on_minutes=min_on_minutes,
             min_off_minutes=min_off_minutes,
             reasons=reasons,
+            thermal=thermal,
         )
         if blocked:
             return blocked
@@ -94,19 +122,20 @@ def decide_action(
             return _decision(
                 "leave",
                 reason=(
-                    f"Room {room:.1f}C is below hard floor {floor_c:.1f}C; "
+                    f"Effective {room:.1f}C is below hard floor {floor_c:.1f}C; "
                     "already heating"
                 ),
                 reasons=reasons + ["below_floor", "already_heating"],
+                thermal=thermal,
             )
         return _heat(
-            room,
             boost_setpoint_c,
             reason=(
-                f"Room {room:.1f}C < hard floor {floor_c:.1f}C; "
+                f"Effective {room:.1f}C < hard floor {floor_c:.1f}C; "
                 f"heat now (price band={price_band})"
             ),
             reasons=reasons + ["below_floor", "price_override"],
+            thermal=thermal,
         )
 
     # 2) At/above maintain: turn off (idle = power off).
@@ -118,6 +147,7 @@ def decide_action(
             min_on_minutes=min_on_minutes,
             min_off_minutes=min_off_minutes,
             reasons=reasons,
+            thermal=thermal,
         )
         if blocked:
             return blocked
@@ -126,21 +156,22 @@ def decide_action(
                 "off",
                 power="off",
                 reason=(
-                    f"Room {room:.1f}C >= maintain {maintain_c:.1f}C; "
+                    f"Effective {room:.1f}C >= maintain {maintain_c:.1f}C; "
                     "turn off (idle)"
                 ),
                 reasons=reasons + ["at_maintain", "idle_off"],
+                thermal=thermal,
             )
         return _decision(
             "leave",
             reason=(
-                f"Room {room:.1f}C >= maintain {maintain_c:.1f}C and unit is off"
+                f"Effective {room:.1f}C >= maintain {maintain_c:.1f}C and unit is off"
             ),
             reasons=reasons + ["at_maintain", "already_off"],
+            thermal=thermal,
         )
 
     # 3) Between floor and maintain: price decides.
-    #    high → do not heat; low → heat; mid/unknown → do not start heating.
     want_heat = price_band == "low"
     if price_band == "high":
         reasons.append("price_high_skip_maintain")
@@ -156,6 +187,7 @@ def decide_action(
         min_on_minutes=min_on_minutes,
         min_off_minutes=min_off_minutes,
         reasons=reasons,
+        thermal=thermal,
     )
     if blocked:
         return blocked
@@ -165,57 +197,57 @@ def decide_action(
             return _decision(
                 "leave",
                 reason=(
-                    f"Room {room:.1f}C < maintain {maintain_c:.1f}C; "
+                    f"Effective {room:.1f}C < maintain {maintain_c:.1f}C; "
                     "price low and already heating"
                 ),
                 reasons=reasons + ["already_heating"],
+                thermal=thermal,
             )
         return _heat(
-            room,
             boost_setpoint_c,
             reason=(
-                f"Room {room:.1f}C < maintain {maintain_c:.1f}C and price is low; "
+                f"Effective {room:.1f}C < maintain {maintain_c:.1f}C and price is low; "
                 f"boost to {boost_setpoint_c:.1f}C"
             ),
             reasons=reasons,
+            thermal=thermal,
         )
 
-    # Price high/mid/unknown in the maintain band: do not heat.
     if on:
-        # If we are already running from a previous cheap/floor hour, keep
-        # running until maintain — unless price is high, then prefer off
-        # after min-on (already checked above).
         if price_band == "high":
             return _decision(
                 "off",
                 power="off",
                 reason=(
-                    f"Price is high and room {room:.1f}C is above floor "
+                    f"Price is high and effective {room:.1f}C is above floor "
                     f"{floor_c:.1f}C; turn off"
                 ),
                 reasons=reasons + ["price_high_stop"],
+                thermal=thermal,
             )
         return _decision(
             "leave",
             reason=(
-                f"Room {room:.1f}C still below maintain {maintain_c:.1f}C; "
+                f"Effective {room:.1f}C still below maintain {maintain_c:.1f}C; "
                 "leaving current heat run until maintain"
             ),
             reasons=reasons + ["continue_existing_heat"],
+            thermal=thermal,
         )
 
     return _decision(
         "leave",
         reason=(
-            f"Room {room:.1f}C is between floor {floor_c:.1f}C and maintain "
+            f"Effective {room:.1f}C is between floor {floor_c:.1f}C and maintain "
             f"{maintain_c:.1f}C but price band is {price_band}; staying off"
         ),
         reasons=reasons + ["no_heat"],
+        thermal=thermal,
     )
 
 
 def _heat(
-    room: float, boost_setpoint_c: float, *, reason: str, reasons: list[str]
+    boost_setpoint_c: float, *, reason: str, reasons: list[str], thermal: dict[str, Any]
 ) -> dict[str, Any]:
     return _decision(
         "heat",
@@ -224,6 +256,7 @@ def _heat(
         target_temp_c=boost_setpoint_c,
         reason=reason,
         reasons=reasons,
+        thermal=thermal,
     )
 
 
@@ -232,6 +265,7 @@ def _decision(
     *,
     reason: str,
     reasons: list[str],
+    thermal: dict[str, Any] | None = None,
     power: str | None = None,
     mode: str | None = None,
     target_temp_c: float | None = None,
@@ -247,6 +281,18 @@ def _decision(
         out["mode"] = mode
     if target_temp_c is not None:
         out["target_temp_c"] = target_temp_c
+    if thermal is not None:
+        out["thermal"] = {
+            "sensor_c": thermal.get("sensor_c"),
+            "effective_c": thermal.get("effective_c"),
+            "estimated_c": thermal.get("estimated_c"),
+            "source": thermal.get("source"),
+            "hours_heating": thermal.get("hours_heating"),
+            "heat_rise_c_per_hour": thermal.get("heat_rise_c_per_hour"),
+            "temp_at_heat_start_c": thermal.get("temp_at_heat_start_c"),
+            "notes": thermal.get("notes"),
+            "state": thermal.get("state"),
+        }
     return out
 
 
@@ -263,6 +309,7 @@ def _short_cycle_block(
     min_on_minutes: int,
     min_off_minutes: int,
     reasons: list[str],
+    thermal: dict[str, Any],
 ) -> dict[str, Any] | None:
     if last_mode_change_minutes_ago is None:
         return None
@@ -275,6 +322,7 @@ def _short_cycle_block(
                 f"keeping heat (min on {min_on_minutes} min)"
             ),
             reasons=tagged + ["min_on_guard"],
+            thermal=thermal,
         )
     if (not on) and want_on and last_mode_change_minutes_ago < min_off_minutes:
         return _decision(
@@ -284,6 +332,7 @@ def _short_cycle_block(
                 f"waiting (min off {min_off_minutes} min)"
             ),
             reasons=tagged + ["min_off_guard"],
+            thermal=thermal,
         )
     return None
 

@@ -90,6 +90,16 @@ Low/high are **relative to the last 24 hours** of SE spot prices (not fixed SEK/
 
 Idle is always **power off**. The unit’s minimum setpoint is ~16°C, so we never try to “set 12°C” on the device.
 
+### Sensor trust / house warm-up model
+
+AirPatrol’s room reading spikes when warm air hits the controller. The controller therefore:
+
+- **Trusts the sensor while the unit is off** (after a short post-heat settle)
+- **While heating**, estimates room temp from the last trusted off reading + `--heat-rise-per-hour` (default **1.5°C/h**, ~30 m²)
+- Persists anchors in `.airpatrol_state.json` (gitignored; override with `AIRPATROL_STATE_PATH`)
+
+Example: trusted 13°C at heat start, 30 minutes later → estimate ≈ 13.75°C even if the sensor says 24°C.
+
 ## Local smoke test
 
 ```bash

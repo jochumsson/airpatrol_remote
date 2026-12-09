@@ -78,3 +78,30 @@ def test_mid_price_does_not_start_heat_in_maintain_band():
     status = {"room_temp_c": 11.0, "mode": "off"}
     d = decide_action(status, price_band="mid")
     assert d["action"] == "leave"
+
+
+def test_heating_sensor_spike_does_not_stop_at_maintain():
+    from datetime import datetime, timedelta, timezone
+
+    # 30 min heat from 11°C at 1.5°C/h => ~11.75 effective, sensor 24.
+    status = {"room_temp_c": 24.0, "mode": "heat", "target_temp_c": 20.0}
+    state = {
+        "last_trusted_temp_c": 11.0,
+        "temp_at_heat_start_c": 11.0,
+        "heat_started_at": (
+            datetime.now(timezone.utc) - timedelta(minutes=30)
+        ).isoformat(),
+        "last_mode": "heat",
+    }
+    d = decide_action(
+        status,
+        price_band="low",
+        floor_c=10,
+        maintain_c=12,
+        state=state,
+        heat_rise_c_per_hour=1.5,
+        last_mode_change_minutes_ago=30,
+    )
+    assert d["thermal"]["effective_c"] < 12.0
+    assert d["action"] in {"leave", "heat"}
+    assert d["action"] != "off"

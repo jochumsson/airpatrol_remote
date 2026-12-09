@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import sys
+from pathlib import Path
 from typing import Any
 
 from aiohttp import ClientSession
@@ -15,6 +16,8 @@ from dotenv import load_dotenv
 from .client import UNIT_MIN_SETPOINT_C, connect, get_status, set_climate
 from .decide import decide_action
 from .prices import fetch_current_spot_sek
+from .state import load_state, minutes_since, save_state
+from .thermal import DEFAULT_HEAT_RISE_C_PER_HOUR, apply_decision_to_state
 
 
 def _credentials() -> tuple[str, str]:
@@ -73,6 +76,8 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
     price_info: dict[str, Any] | None = None
     price = args.price
     price_band = args.price_band
+    state_path = Path(args.state_path)
+    state = load_state(state_path)
 
     async with ClientSession() as session:
         if price_band is None and not args.no_fetch_price:
@@ -97,6 +102,11 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
                 "Multiple units found; pass --unit-id or set AIRPATROL_UNIT_ID"
             )
         unit = units[0]
+
+        last_change = args.last_change_minutes_ago
+        if last_change is None:
+            last_change = minutes_since(state.get("last_change_at"))
+
         decision = decide_action(
             unit,
             price_band=price_band,
@@ -106,10 +116,13 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
             boost_setpoint_c=args.boost_temp,
             min_on_minutes=args.min_on_minutes,
             min_off_minutes=args.min_off_minutes,
-            last_mode_change_minutes_ago=args.last_change_minutes_ago,
+            last_mode_change_minutes_ago=last_change,
+            state=state,
+            heat_rise_c_per_hour=args.heat_rise_per_hour,
         )
 
         applied: dict[str, Any] | None = None
+        did_apply = False
         if args.apply and decision["action"] != "leave":
             applied = await set_climate(
                 api,
@@ -119,6 +132,20 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
                 target_temp_c=decision.get("target_temp_c"),
                 dry_run=args.dry_run,
             )
+            did_apply = not args.dry_run
+
+        thermal = decision.get("thermal") or {}
+        # Start from thermal-updated anchors, then record apply transitions.
+        merged = {**state, **(thermal.get("state") or {})}
+        new_state = apply_decision_to_state(
+            merged,
+            unit_id=unit["unit_id"],
+            decision=decision,
+            thermal=thermal,
+            applied=did_apply,
+            sensor_c=unit.get("room_temp_c"),
+        )
+        saved = save_state(new_state, state_path)
 
     _print_json(
         {
@@ -127,6 +154,8 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
             or ({"sek_per_kwh": price, "source": "cli"} if price is not None else None),
             "decision": decision,
             "applied": applied,
+            "state_path": str(saved),
+            "state": new_state,
         }
     )
     return 0
@@ -221,6 +250,20 @@ def build_parser() -> argparse.ArgumentParser:
             f"Setpoint sent when heating (default 20, min {UNIT_MIN_SETPOINT_C:.0f}; "
             "unit cannot hold 12°C as a setpoint)"
         ),
+    )
+    decide.add_argument(
+        "--heat-rise-per-hour",
+        type=float,
+        default=DEFAULT_HEAT_RISE_C_PER_HOUR,
+        help=(
+            "Estimated house warm-up °C/hour while heating "
+            f"(default {DEFAULT_HEAT_RISE_C_PER_HOUR} for ~30 m²)"
+        ),
+    )
+    decide.add_argument(
+        "--state-path",
+        default=os.environ.get("AIRPATROL_STATE_PATH", ".airpatrol_state.json"),
+        help="JSON file for trusted temp / heat-run timing (default .airpatrol_state.json)",
     )
     decide.add_argument(
         "--min-on-minutes",
