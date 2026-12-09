@@ -1,11 +1,11 @@
 """Hourly frost/economy policy for AirPatrol.
 
 Requirements this module encodes:
-- Keep the house above ``floor_c`` (default 10°C) — heat even if price is high.
-- Try to maintain ``maintain_c`` (default 12°C) — heat when price is low.
+- Keep the house above ``floor_c`` (default 9°C) — heat even if price is high.
+- Try to maintain ``maintain_c`` (default 14°C) — heat when price is low.
 - Do not heat when price is high, unless below the hard floor.
 - Idle means power OFF. The unit's setpoint floor is ~16°C, so we never
-  "park" at 12°C on the device; we boost (default 20°C) or turn off.
+  "park" at 14°C on the device; we boost (default 20°C) or turn off.
 
 Room temperature: trust the AirPatrol sensor while off; while heating, use a
 slow house warm-up model (~1–2°C/h for ~30 m²) from the last trusted reading
@@ -27,8 +27,8 @@ def decide_action(
     *,
     price_band: str | None = None,
     price_sek_per_kwh: float | None = None,
-    floor_c: float = 10.0,
-    maintain_c: float = 12.0,
+    floor_c: float = 9.0,
+    maintain_c: float = 14.0,
     boost_setpoint_c: float = 20.0,
     min_on_minutes: int = 45,
     min_off_minutes: int = 30,

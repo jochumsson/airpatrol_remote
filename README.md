@@ -81,14 +81,14 @@ Designed for one wake-up per hour:
 
 | Rule | Default | Behavior |
 |------|---------|----------|
-| Hard floor | `--floor 10` | Room &lt; 10°C → **heat now**, even if price is high |
-| Maintain | `--maintain 12` | Room ≥ 12°C → **power off** (idle) |
-| Cheap heat | current spot ≤ **median of last 24h** | 10–12°C → **heat** (boost `--boost-temp 20`) |
+| Hard floor | `--floor 9` | Room &lt; 9°C → **heat now**, even if price is high |
+| Maintain | `--maintain 14` | Room ≥ 14°C → **power off** (idle) |
+| Cheap heat | current spot ≤ **median of last 24h** | 9–14°C → **heat** (boost `--boost-temp 20`) |
 | Expensive | current spot > **median of last 24h** | Above floor → **do not heat** / turn off |
 
-Low/high are **relative to the last 24 hours** of SE spot prices (not fixed SEK/kWh). Optional `--price-low-percentile` / `--price-high-percentile` (default 50/50) can open a mid band.
+Low/high are **relative to the last 24 hours** of SE spot prices (not fixed SEK/kWh). Optional `--price-low-percentile` / `--price-high-percentile` (default 50/50) can open a mid band. Defaults suit an unused summer house (wider cheap-heat buffer).
 
-Idle is always **power off**. The unit’s minimum setpoint is ~16°C, so we never try to “set 12°C” on the device.
+Idle is always **power off**. The unit’s minimum setpoint is ~16°C, so we never try to “set 14°C” on the device.
 
 ### Sensor trust / house warm-up model
 

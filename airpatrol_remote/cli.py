@@ -295,14 +295,14 @@ def build_parser() -> argparse.ArgumentParser:
     decide.add_argument(
         "--floor",
         type=float,
-        default=10.0,
-        help="Hard indoor floor °C — heat even if price is high (default 10)",
+        default=_env_float("AIRPATROL_FLOOR_C", 9.0),
+        help="Hard indoor floor °C — heat even if price is high (default 9)",
     )
     decide.add_argument(
         "--maintain",
         type=float,
-        default=12.0,
-        help="Soft maintain °C — heat when price is low (default 12)",
+        default=_env_float("AIRPATROL_MAINTAIN_C", 14.0),
+        help="Soft maintain °C — heat when price is low (default 14)",
     )
     decide.add_argument(
         "--boost-temp",
@@ -310,7 +310,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=20.0,
         help=(
             f"Setpoint sent when heating (default 20, min {UNIT_MIN_SETPOINT_C:.0f}; "
-            "unit cannot hold 12°C as a setpoint)"
+            "unit cannot hold 14°C as a setpoint)"
         ),
     )
     decide.add_argument(

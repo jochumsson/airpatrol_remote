@@ -34,7 +34,7 @@ Cursor Automations are optional and have been unreliable here (platform ERROR be
 1. Read AirPatrol status  
 2. Load thermal state from `docs/controller_state.json` on `main` (last trusted °C, heat-start time)  
 3. Fetch SE spot prices → low/high vs last 24h  
-4. Decide heat / off / leave (floor 10°C, maintain 12°C) using **effective** temp  
+4. Decide heat / off / leave (floor 9°C, maintain 14°C) using **effective** temp  
 5. Apply if needed  
 6. Append `docs/history.csv`  
 7. At Stockholm 00:xx, append previous-day `docs/savings.csv`  
