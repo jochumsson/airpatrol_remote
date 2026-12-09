@@ -1,16 +1,12 @@
 name: Hourly AirPatrol decide
 
-# IMPORTANT: GitHub's built-in `schedule` cron has never fired on this repo
-# (manual workflow_dispatch works). Prefer an external hourly ping that
-# calls workflow_dispatch — see AUTOMATION.md.
-
 on:
   schedule:
-    # Kept as a backup; do not rely on it. XX:23 UTC.
-    - cron: "23 * * * *"
+    # Avoid :00/:01 UTC — GitHub often delays or drops jobs at top of hour.
+    # XX:17 UTC ≈ XX:18 Stockholm (CET) / XX:19 (CEST).
+    # Editing this cron re-registers the schedule on GitHub.
+    - cron: "17 * * * *"
   workflow_dispatch:
-  repository_dispatch:
-    types: [hourly-decide]
 
 permissions:
   contents: write
@@ -48,20 +44,24 @@ jobs:
         env:
           AIRPATROL_EMAIL: ${{ secrets.AIRPATROL_EMAIL }}
           AIRPATROL_PASSWORD: ${{ secrets.AIRPATROL_PASSWORD }}
+          # Optional secrets: only export when non-empty (blank secrets break floats).
           AIRPATROL_PRICE_AREA: ${{ secrets.AIRPATROL_PRICE_AREA }}
           AIRPATROL_PUMP_KW: ${{ secrets.AIRPATROL_PUMP_KW }}
           AIRPATROL_UNIT_ID: ${{ secrets.AIRPATROL_UNIT_ID }}
           AIRPATROL_REPORT_BRANCH: main
+          # Persist thermal anchors on main with the CSV publish (fresh
+          # runners have no disk history between hourly jobs).
           AIRPATROL_STATE_PATH: docs/controller_state.json
         run: |
           set -euo pipefail
           test -n "${AIRPATROL_EMAIL:-}"
           test -n "${AIRPATROL_PASSWORD:-}"
+          # Drop empty optional env so CLI defaults apply.
           for key in AIRPATROL_PRICE_AREA AIRPATROL_PUMP_KW AIRPATROL_UNIT_ID; do
             if [ -z "${!key:-}" ]; then
               unset "$key"
             fi
           done
-          echo "event=${GITHUB_EVENT_NAME}"
+          echo "event=${GITHUB_EVENT_NAME} schedule=${GITHUB_EVENT_PATH}"
           date -u
           python -m airpatrol_remote decide --apply --publish-report
