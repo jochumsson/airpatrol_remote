@@ -1,6 +1,12 @@
 from pathlib import Path
+from unittest.mock import patch
 
-from airpatrol_remote.report import PAGE_RECENT_ROWS, ensure_docs, record_decision
+from airpatrol_remote.report import (
+    PAGE_RECENT_ROWS,
+    ensure_docs,
+    publish_docs,
+    record_decision,
+)
 
 
 def test_record_decision_writes_csv_and_index(tmp_path: Path):
@@ -46,3 +52,33 @@ def test_ensure_docs_creates_csv(tmp_path: Path):
     html = (docs / "index.html").read_text(encoding="utf-8")
     assert "history.csv" in html
     assert "RECENT_LIMIT" in html
+
+
+def test_publish_docs_pushes_head_to_report_branch(tmp_path: Path, monkeypatch):
+    repo = tmp_path / "repo"
+    docs = repo / "docs"
+    repo.mkdir()
+    ensure_docs(docs)
+    (docs / "history.csv").write_text(
+        "ts_stockholm\n2026-12-09 15:52:04 CET\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("AIRPATROL_REPORT_BRANCH", "main")
+
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(list(cmd))
+        class Result:
+            returncode = 0
+            stdout = "docs/history.csv\n" if "diff" in cmd else ""
+            stderr = ""
+
+        return Result()
+
+    with patch("airpatrol_remote.report.subprocess.run", side_effect=fake_run):
+        out = publish_docs(docs)
+
+    assert out["published"] is True
+    assert out["branch"] == "main"
+    assert ["git", "push", "origin", "HEAD:refs/heads/main"] in calls

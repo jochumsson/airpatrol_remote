@@ -2,10 +2,12 @@
 
 ## 1. Check in the code
 
-1. Open PR: https://github.com/jochumsson/airpatrol_remote/pull/1  
-2. Review / merge it into `cursor/airpatrol-cli-4831` (PR base).  
-3. If you also use `main`, merge that branch into `main` afterward.  
-4. Enable GitHub Pages (optional): **Settings → Pages → Deploy from a branch → `/docs`**.
+Work on **`main`**. After changing the default branch in GitHub:
+
+1. **Settings → General → Default branch** → `main`  
+2. Enable GitHub Pages: **Settings → Pages → Deploy from a branch**  
+   - Branch: **`main`**  
+   - Folder: **`/docs`** (not `/` — `/` shows the README)
 
 Secrets (Cloud Agent / Automation, all repos or this env):
 
@@ -16,6 +18,7 @@ Secrets (Cloud Agent / Automation, all repos or this env):
 | `AIRPATROL_PRICE_AREA` | Optional, default `SE3` |
 | `AIRPATROL_PUMP_KW` | Optional, default `1.0` (SEK estimate only) |
 | `AIRPATROL_UNIT_ID` | Optional, `47176` |
+| `AIRPATROL_REPORT_BRANCH` | Optional, default `main` (Pages source branch) |
 
 ## 2. One-shot cost test (do this before hourly)
 
@@ -23,11 +26,11 @@ Secrets (Cloud Agent / Automation, all repos or this env):
 
 - Trigger: **Manual** (once)  
 - Repo: `jochumsson/airpatrol_remote`  
-- Branch: the merged default / `cursor/airpatrol-cli-4831`  
+- Branch: **`main`**  
 - Model: **Composer** (or the cheapest listed model)  
 - Spend limit: low (e.g. $5)
 
-**Prompt (dry-run cost probe)**
+**Prompt (dry-run cost probe — does not update the public report)**
 
 ```text
 Do only this. No explanations beyond the final line.
@@ -45,10 +48,11 @@ Then open **Cursor → Usage**, note the run cost, estimate monthly: **`cost × 
 
 **Settings**
 
-- Trigger: **Schedule → every hour** (or cron `0 * * * *`)  
-- Same repo/branch as above  
+- Trigger: **Schedule → cron `0 * * * *`** (top of hour; Cursor uses UTC unless `CRON_TZ=...` is accepted)  
+- Repo: `jochumsson/airpatrol_remote`  
+- Branch: **`main`**  
 - Model: **Composer / cheapest** every time  
-- Keep the prompt tiny (below) — the Python script does the real work; the agent should not “think”
+- Keep the prompt tiny (below)
 
 **Prompt (live apply + report publish)**
 
@@ -67,14 +71,14 @@ What that does each hour:
 4. Apply if needed  
 5. Append `docs/history.csv`  
 6. At Stockholm 00:xx, append previous-day `docs/savings.csv`  
-7. Commit/push `docs/` for GitHub Pages  
+7. Commit `docs/` and push to **`main`** (`AIRPATROL_REPORT_BRANCH`) so GitHub Pages updates — even when the agent is on a temporary `cursor/bc-...` branch  
 
 ## 4. How to keep token cost low
 
 - Prefer **Composer** (or cheapest model); never Opus/Sonnet for this loop.  
 - Keep the prompt **command-only**; forbid long summaries.  
 - Avoid asking the agent to “review”, “explain”, or dump full JSON every hour.  
-- `--publish-report` needs git push rights in the Automation environment.  
+- `--publish-report` needs git **push** rights to `main` in the Automation environment.  
 - If hourly AI cost is still too high: run the same two shell lines on a tiny always-on host / cron (no LLM). The CLI does not need an AI model.
 
 ## 5. Safer first live hour

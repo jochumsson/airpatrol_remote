@@ -429,11 +429,24 @@ def publish_docs(
     docs_dir: Path | None = None,
     *,
     message: str | None = None,
+    report_branch: str | None = None,
 ) -> dict[str, Any]:
-    """Commit and push docs/ so GitHub Pages can serve the HTML report."""
+    """Commit docs/ and push them to the Pages branch (default: main).
+
+    Cursor Automations check out ephemeral ``cursor/bc-...`` branches. A plain
+    ``git push`` would only update that throwaway ref, so GitHub Pages (which
+    serves ``main``/``/docs``) would never change. We always push HEAD to
+    ``AIRPATROL_REPORT_BRANCH`` (default ``main``).
+    """
     root = ensure_docs(docs_dir)
     repo = Path.cwd()
     rel = os.path.relpath(root, repo)
+    branch = (
+        report_branch
+        or os.environ.get("AIRPATROL_REPORT_BRANCH")
+        or "main"
+    ).strip() or "main"
+
     subprocess.run(["git", "add", "--", rel], check=True, cwd=repo)
     staged = subprocess.run(
         ["git", "diff", "--cached", "--name-only", "--", rel],
@@ -443,15 +456,17 @@ def publish_docs(
         text=True,
     ).stdout.strip()
     if not staged:
-        return {"published": False, "reason": "no_docs_changes"}
+        return {"published": False, "reason": "no_docs_changes", "branch": branch}
 
     msg = message or (
         "Update AirPatrol decision report "
         f"{datetime.now(STOCKHOLM).strftime('%Y-%m-%d %H:%M %Z')}"
     )
     subprocess.run(["git", "commit", "-m", msg], check=True, cwd=repo)
+    # Push current HEAD into the Pages branch even when the Automation is on
+    # an ephemeral agent branch.
     push = subprocess.run(
-        ["git", "push"],
+        ["git", "push", "origin", f"HEAD:refs/heads/{branch}"],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -460,9 +475,15 @@ def publish_docs(
         return {
             "published": False,
             "reason": "push_failed",
-            "stderr": push.stderr[-500:],
+            "branch": branch,
+            "stderr": (push.stderr or push.stdout)[-500:],
         }
-    return {"published": True, "files": staged.splitlines(), "message": msg}
+    return {
+        "published": True,
+        "files": staged.splitlines(),
+        "message": msg,
+        "branch": branch,
+    }
 
 
 def _changes_cell(changes: Any) -> str:
