@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from airpatrol_remote.thermal import estimate_room_temp
+from airpatrol_remote.thermal import apply_decision_to_state, estimate_room_temp
 
 
 def test_trust_sensor_when_off():
@@ -45,3 +45,26 @@ def test_off_settle_keeps_trusted_after_heat():
     )
     assert out["effective_c"] == 13.0
     assert out["source"] == "trusted_during_off_settle"
+
+
+def test_apply_heat_does_not_get_wiped_by_pre_apply_thermal_snapshot():
+    """Thermal pass sees unit still off; apply must still record heat start."""
+    thermal = estimate_room_temp(
+        sensor_c=10.2,
+        unit_on=False,
+        state={"last_trusted_temp_c": 10.2, "last_mode": "off"},
+    )
+    assert thermal["state"].get("last_mode") == "off"
+    out = apply_decision_to_state(
+        {"last_trusted_temp_c": 10.2, "last_mode": "off"},
+        unit_id="47176",
+        decision={"action": "heat"},
+        thermal=thermal,
+        applied=True,
+        sensor_c=10.2,
+    )
+    assert out["last_mode"] == "heat"
+    assert out["heat_started_at"]
+    assert out["temp_at_heat_start_c"] == 10.2
+    assert out["last_trusted_temp_c"] == 10.2
+

@@ -175,16 +175,13 @@ def apply_decision_to_state(
         if out.get("last_mode") is None and previous_mode:
             out["last_mode"] = previous_mode
 
-    # Always persist thermal state's trusted anchors.
-    for key in (
-        "last_trusted_temp_c",
-        "last_trusted_at",
-        "heat_started_at",
-        "temp_at_heat_start_c",
-        "last_mode",
-    ):
-        if key in (thermal.get("state") or {}):
-            out[key] = thermal["state"][key]
+    # Keep trusted ambient from the thermal pass. Do NOT copy heat_started_at /
+    # temp_at_heat_start_c / last_mode from thermal here — that snapshot was
+    # taken before apply, so it would wipe a just-applied heat/off transition.
+    thermal_state = thermal.get("state") or {}
+    for key in ("last_trusted_temp_c", "last_trusted_at"):
+        if key in thermal_state:
+            out[key] = thermal_state[key]
 
     if action == "off" and applied:
         out["last_mode"] = "off"
