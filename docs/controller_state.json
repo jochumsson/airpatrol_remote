@@ -4,9 +4,9 @@
   "last_mode": "off",
   "last_sensor_temp_c": 11.48,
   "last_thermal_source": "sensor_trusted_off",
-  "last_trusted_at": "2026-12-09T15:43:28.174893+00:00",
+  "last_trusted_at": "2026-12-09T15:45:25.083447+00:00",
   "last_trusted_temp_c": 11.48,
   "temp_at_heat_start_c": null,
   "unit_id": "47176",
-  "updated_at": "2026-12-09T15:43:28.174943+00:00"
+  "updated_at": "2026-12-09T15:45:25.083495+00:00"
 }
