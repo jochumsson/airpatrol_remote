@@ -34,10 +34,14 @@ Open: https://cursor.com/automations/097ef480-f3d7-11f1-a83f-1254d1a6b4db
 Run exactly these commands. Do not analyze. Reply with one line only: ACTION=<heat|off|leave> SAVED_TODAY=<yes|no>.
 
 python3 -m venv .venv && . .venv/bin/activate && pip -q install -r requirements.txt
+export AIRPATROL_STATE_PATH=docs/controller_state.json
+export AIRPATROL_REPORT_BRANCH=main
 python -m airpatrol_remote decide --apply --publish-report
 ```
 
-7. Save. Optionally **Test** once tonight — confirm a new `docs/history.csv` row and `controller_state.json` on `main`.
+**Critical:** without `AIRPATROL_STATE_PATH=docs/controller_state.json`, Cursor starts with empty thermal state, trusts a heat-spiked sensor (~18°C), and turns heat off wrongly.
+
+7. Save. Prefer waiting for the scheduled `:05`/`:35` run over another Test (Tests can race a just-started heat cycle).
 
 Cursor always uses a temp working branch; `--publish-report` still updates **`main`**.
 
