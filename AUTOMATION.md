@@ -1,5 +1,9 @@
 # Automation guide (cheap hourly)
 
+> **Critical:** The repo default branch is still `cursor/airpatrol-cli-4831` until you change it.
+> Set **Settings → General → Default branch → `main`**, and set the Automation's branch to **`main`**.
+> Otherwise hourly runs use old code and never update the public `docs/` page.
+
 ## 1. Check in the code
 
 Work on **`main`**. After changing the default branch in GitHub:

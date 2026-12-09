@@ -1,5 +1,6 @@
 .env
 .airpatrol_state.json
+.airpatrol_publish_wt/
 .venv/
 venv/
 __pycache__/

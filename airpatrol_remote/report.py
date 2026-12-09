@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import os
+import shutil
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -431,12 +432,13 @@ def publish_docs(
     message: str | None = None,
     report_branch: str | None = None,
 ) -> dict[str, Any]:
-    """Commit docs/ and push them to the Pages branch (default: main).
+    """Commit local docs/ and sync them onto the Pages branch tip (default: main).
 
-    Cursor Automations check out ephemeral ``cursor/bc-...`` branches. A plain
-    ``git push`` would only update that throwaway ref, so GitHub Pages (which
-    serves ``main``/``/docs``) would never change. We always push HEAD to
-    ``AIRPATROL_REPORT_BRANCH`` (default ``main``).
+    Cursor Automations run on ephemeral ``cursor/bc-...`` branches that often
+    diverge from ``main``. Pushing ``HEAD:main`` then fails as non-fast-forward,
+    and a plain ``git push`` only updates the throwaway branch. This copies the
+    current ``docs/`` tree onto ``origin/<report-branch>`` via a temporary
+    worktree and fast-forward pushes that tip.
     """
     root = ensure_docs(docs_dir)
     repo = Path.cwd()
@@ -447,6 +449,12 @@ def publish_docs(
         or "main"
     ).strip() or "main"
 
+    msg = message or (
+        "Update AirPatrol decision report "
+        f"{datetime.now(STOCKHOLM).strftime('%Y-%m-%d %H:%M %Z')}"
+    )
+
+    # Keep a commit on the Automation's own branch (visible in the agent run).
     subprocess.run(["git", "add", "--", rel], check=True, cwd=repo)
     staged = subprocess.run(
         ["git", "diff", "--cached", "--name-only", "--", rel],
@@ -455,35 +463,95 @@ def publish_docs(
         capture_output=True,
         text=True,
     ).stdout.strip()
-    if not staged:
-        return {"published": False, "reason": "no_docs_changes", "branch": branch}
+    if staged:
+        subprocess.run(["git", "commit", "-m", msg], check=True, cwd=repo)
 
-    msg = message or (
-        "Update AirPatrol decision report "
-        f"{datetime.now(STOCKHOLM).strftime('%Y-%m-%d %H:%M %Z')}"
-    )
-    subprocess.run(["git", "commit", "-m", msg], check=True, cwd=repo)
-    # Push current HEAD into the Pages branch even when the Automation is on
-    # an ephemeral agent branch.
-    push = subprocess.run(
-        ["git", "push", "origin", f"HEAD:refs/heads/{branch}"],
+    fetch = subprocess.run(
+        ["git", "fetch", "origin", branch],
         cwd=repo,
         capture_output=True,
         text=True,
     )
-    if push.returncode != 0:
+    if fetch.returncode != 0:
         return {
             "published": False,
-            "reason": "push_failed",
+            "reason": "fetch_failed",
             "branch": branch,
-            "stderr": (push.stderr or push.stdout)[-500:],
+            "stderr": (fetch.stderr or fetch.stdout)[-500:],
         }
-    return {
-        "published": True,
-        "files": staged.splitlines(),
-        "message": msg,
-        "branch": branch,
-    }
+
+    work = repo / ".airpatrol_publish_wt"
+    _cleanup_publish_worktree(repo, work)
+
+    add = subprocess.run(
+        ["git", "worktree", "add", "--detach", str(work), f"origin/{branch}"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+    )
+    if add.returncode != 0:
+        return {
+            "published": False,
+            "reason": "worktree_failed",
+            "branch": branch,
+            "stderr": (add.stderr or add.stdout)[-500:],
+        }
+
+    try:
+        dest = work / rel
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(root, dest)
+
+        subprocess.run(["git", "add", "--", rel], check=True, cwd=work)
+        wt_staged = subprocess.run(
+            ["git", "diff", "--cached", "--name-only", "--", rel],
+            check=True,
+            cwd=work,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        if not wt_staged:
+            return {
+                "published": False,
+                "reason": "no_docs_changes",
+                "branch": branch,
+            }
+
+        subprocess.run(["git", "commit", "-m", msg], check=True, cwd=work)
+        push = subprocess.run(
+            ["git", "push", "origin", f"HEAD:refs/heads/{branch}"],
+            cwd=work,
+            capture_output=True,
+            text=True,
+        )
+        if push.returncode != 0:
+            return {
+                "published": False,
+                "reason": "push_failed",
+                "branch": branch,
+                "stderr": (push.stderr or push.stdout)[-500:],
+            }
+        return {
+            "published": True,
+            "files": wt_staged.splitlines(),
+            "message": msg,
+            "branch": branch,
+            "method": "worktree_sync",
+        }
+    finally:
+        _cleanup_publish_worktree(repo, work)
+
+
+def _cleanup_publish_worktree(repo: Path, work: Path) -> None:
+    if work.exists():
+        subprocess.run(
+            ["git", "worktree", "remove", "--force", str(work)],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+        )
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _changes_cell(changes: Any) -> str:

@@ -1,4 +1,6 @@
 ts_stockholm,ts_utc,unit_id,unit_name,mode,sensor_c,effective_c,estimated_c,thermal_source,hours_heating,price_sek_per_kwh,price_band,price_area,price_window_median,action,applied,dry_run,changes,reason
+2026-12-09 16:03:55 CET,2026-12-09T15:03:55.412725+00:00,47176,Controller 0,off,12.3,12.3,12.3,sensor_trusted_off,0.0,2.47167,high,SE3,1.99932,leave,False,False,,Effective 12.3C >= maintain 12.0C and unit is off
+2026-12-09 16:02:26 CET,2026-12-09T15:02:26.376319+00:00,47176,Controller 0,off,12.32,12.32,12.32,sensor_trusted_off,0.0,2.47167,high,SE3,1.99932,leave,False,False,,Effective 12.3C >= maintain 12.0C and unit is off
 2026-12-09 15:52:04 CET,2026-12-09T14:52:04.776113+00:00,47176,Controller 0,off,12.94,12.94,12.94,sensor_trusted_off,0.0,2.7412,high,SE3,1.99932,leave,False,False,,Effective 12.9C >= maintain 12.0C and unit is off
 2026-12-09 14:43:52 CET,2026-12-09T13:43:52.338554+00:00,47176,Controller 0,off,16.08,10.56,10.56,trusted_during_off_settle,0.0,2.72772,high,SE3,1.98037,leave,False,True,,Effective 10.6C is between floor 10.0C and maintain 12.0C but price band is high; staying off
 2026-12-09 14:38:22 CET,2026-12-09T13:38:22.749294+00:00,47176,Controller 0,off,16.87,10.56,10.56,trusted_during_off_settle,0.0,2.72772,high,SE3,1.98037,leave,False,True,,Effective 10.6C is between floor 10.0C and maintain 12.0C but price band is high; staying off

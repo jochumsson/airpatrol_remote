@@ -54,13 +54,13 @@ def test_ensure_docs_creates_csv(tmp_path: Path):
     assert "RECENT_LIMIT" in html
 
 
-def test_publish_docs_pushes_head_to_report_branch(tmp_path: Path, monkeypatch):
+def test_publish_docs_syncs_via_worktree_onto_report_branch(tmp_path: Path, monkeypatch):
     repo = tmp_path / "repo"
     docs = repo / "docs"
     repo.mkdir()
     ensure_docs(docs)
     (docs / "history.csv").write_text(
-        "ts_stockholm\n2026-12-09 15:52:04 CET\n", encoding="utf-8"
+        "ts_stockholm\n2026-12-09 16:03:55 CET\n", encoding="utf-8"
     )
     monkeypatch.chdir(repo)
     monkeypatch.setenv("AIRPATROL_REPORT_BRANCH", "main")
@@ -69,10 +69,28 @@ def test_publish_docs_pushes_head_to_report_branch(tmp_path: Path, monkeypatch):
 
     def fake_run(cmd, **kwargs):
         calls.append(list(cmd))
+        cwd = Path(kwargs.get("cwd") or repo)
+
         class Result:
             returncode = 0
-            stdout = "docs/history.csv\n" if "diff" in cmd else ""
+            stdout = ""
             stderr = ""
+
+        # Local staging on agent branch
+        if cmd[:3] == ["git", "diff", "--cached"] and cwd == repo:
+            Result.stdout = "docs/history.csv\n"
+            return Result()
+
+        # Worktree add creates the directory so copytree can run
+        if cmd[:3] == ["git", "worktree", "add"]:
+            work = Path(cmd[cmd.index("--detach") + 1])
+            work.mkdir(parents=True, exist_ok=True)
+            return Result()
+
+        # Staging inside worktree after copy
+        if cmd[:3] == ["git", "diff", "--cached"] and cwd != repo:
+            Result.stdout = "docs/history.csv\n"
+            return Result()
 
         return Result()
 
@@ -81,4 +99,7 @@ def test_publish_docs_pushes_head_to_report_branch(tmp_path: Path, monkeypatch):
 
     assert out["published"] is True
     assert out["branch"] == "main"
+    assert out["method"] == "worktree_sync"
+    assert ["git", "fetch", "origin", "main"] in calls
+    assert any(c[:3] == ["git", "worktree", "add"] for c in calls)
     assert ["git", "push", "origin", "HEAD:refs/heads/main"] in calls
