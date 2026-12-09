@@ -100,4 +100,4 @@ python -m airpatrol_remote status
 
 If auth fails, check email/password and that the unit is already set up in the AirPatrol app. Google OAuth alone will not work — the account needs an AirPatrol email+password.
 
-The cloud `/command` endpoint sometimes returns empty **502** responses; the CLI retries a few times automatically.
+The cloud `/command` endpoint sometimes returns empty **502** responses; the CLI retries up to **2** times with slow backoff (5s, then 10s) so we do not hammer the gateway.

@@ -11,8 +11,10 @@ from airpatrol.api import AirPatrolAPI, AirPatrolError
 T = TypeVar("T")
 
 # api.apsrvd.io /command is intermittently 502 (empty body) even when auth works.
-_DEFAULT_RETRIES = 5
-_DEFAULT_RETRY_DELAY_S = 1.5
+# Keep attempts few and spaced out — do not hammer the cloud gateway.
+_DEFAULT_ATTEMPTS = 3  # 1 try + up to 2 retries
+_DEFAULT_BASE_DELAY_S = 5.0
+_DEFAULT_MAX_DELAY_S = 20.0
 
 
 async def connect(session: ClientSession, email: str, password: str) -> AirPatrolAPI:
@@ -25,22 +27,30 @@ def _is_transient(exc: BaseException) -> bool:
     return any(code in msg for code in ("502", "503", "504"))
 
 
+def _backoff_seconds(attempt: int, base_delay_s: float, max_delay_s: float) -> float:
+    """Exponential backoff after failed attempt 0, 1, … (5s then 10s, capped)."""
+    return min(max_delay_s, base_delay_s * (2**attempt))
+
+
 async def _with_retries(
     op: Callable[[], Awaitable[T]],
     *,
-    retries: int = _DEFAULT_RETRIES,
-    delay_s: float = _DEFAULT_RETRY_DELAY_S,
+    attempts: int = _DEFAULT_ATTEMPTS,
+    base_delay_s: float = _DEFAULT_BASE_DELAY_S,
+    max_delay_s: float = _DEFAULT_MAX_DELAY_S,
 ) -> T:
-    """Retry transient AirPatrol gateway errors (common on /command)."""
+    """Retry transient AirPatrol gateway errors with slow exponential backoff."""
+    if attempts < 1:
+        raise ValueError("attempts must be >= 1")
     last: BaseException | None = None
-    for attempt in range(retries):
+    for attempt in range(attempts):
         try:
             return await op()
         except AirPatrolError as exc:
             last = exc
-            if not _is_transient(exc) or attempt == retries - 1:
+            if not _is_transient(exc) or attempt == attempts - 1:
                 raise
-            await asyncio.sleep(delay_s * (attempt + 1))
+            await asyncio.sleep(_backoff_seconds(attempt, base_delay_s, max_delay_s))
     assert last is not None
     raise last
 
