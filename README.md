@@ -113,10 +113,10 @@ python -m airpatrol_remote decide --apply --dry-run
 python -m airpatrol_remote decide --apply --dry-run --publish-report
 ```
 
-Then enable **GitHub Pages**: Settings → Pages → branch → folder **`/docs`**.  
+Then enable **GitHub Pages**: Settings → Pages → branch **`main`** → folder **`/docs`**.  
 Page: `https://<user>.github.io/airpatrol_remote/` · raw CSV: `.../history.csv`
 
-Note: Pages on a **private** repo needs GitHub Pro/Team (or make the repo public). No secrets in the CSV.
+`--publish-report` commits and pushes `docs/` on whatever branch the job checked out — use **`main`** for Automations so Pages stays in sync. No secrets in the CSV.
 
 ### Daily savings (midnight)
 

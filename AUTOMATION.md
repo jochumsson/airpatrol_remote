@@ -2,10 +2,12 @@
 
 ## 1. Check in the code
 
-1. Open PR: https://github.com/jochumsson/airpatrol_remote/pull/1  
-2. Review / merge it into `cursor/airpatrol-cli-4831` (PR base).  
-3. If you also use `main`, merge that branch into `main` afterward.  
-4. Enable GitHub Pages (optional): **Settings → Pages → Deploy from a branch → `/docs`**.
+Work on **`main`** (default branch). After changing the default branch in GitHub:
+
+1. **Settings → General → Default branch** → `main`  
+2. Enable GitHub Pages: **Settings → Pages → Deploy from a branch**  
+   - Branch: **`main`**  
+   - Folder: **`/docs`**
 
 Secrets (Cloud Agent / Automation, all repos or this env):
 
@@ -23,7 +25,7 @@ Secrets (Cloud Agent / Automation, all repos or this env):
 
 - Trigger: **Manual** (once)  
 - Repo: `jochumsson/airpatrol_remote`  
-- Branch: the merged default / `cursor/airpatrol-cli-4831`  
+- Branch: **`main`**  
 - Model: **Composer** (or the cheapest listed model)  
 - Spend limit: low (e.g. $5)
 
@@ -46,7 +48,8 @@ Then open **Cursor → Usage**, note the run cost, estimate monthly: **`cost × 
 **Settings**
 
 - Trigger: **Schedule → every hour** (or cron `0 * * * *`)  
-- Same repo/branch as above  
+- Repo: `jochumsson/airpatrol_remote`  
+- Branch: **`main`** (must match the Pages source branch)  
 - Model: **Composer / cheapest** every time  
 - Keep the prompt tiny (below) — the Python script does the real work; the agent should not “think”
 
@@ -67,7 +70,7 @@ What that does each hour:
 4. Apply if needed  
 5. Append `docs/history.csv`  
 6. At Stockholm 00:xx, append previous-day `docs/savings.csv`  
-7. Commit/push `docs/` for GitHub Pages  
+7. Commit/push `docs/` on the checked-out branch (`main`) for GitHub Pages  
 
 ## 4. How to keep token cost low
 
