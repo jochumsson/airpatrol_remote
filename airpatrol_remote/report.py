@@ -443,11 +443,8 @@ def publish_docs(
     root = ensure_docs(docs_dir)
     repo = Path.cwd()
     rel = os.path.relpath(root, repo)
-    branch = (
-        report_branch
-        or os.environ.get("AIRPATROL_REPORT_BRANCH")
-        or "main"
-    ).strip() or "main"
+    raw_branch = report_branch or os.environ.get("AIRPATROL_REPORT_BRANCH") or "main"
+    branch = raw_branch.strip() or "main"
 
     msg = message or (
         "Update AirPatrol decision report "

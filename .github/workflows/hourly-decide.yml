@@ -44,6 +44,7 @@ jobs:
         env:
           AIRPATROL_EMAIL: ${{ secrets.AIRPATROL_EMAIL }}
           AIRPATROL_PASSWORD: ${{ secrets.AIRPATROL_PASSWORD }}
+          # Optional secrets: only export when non-empty (blank secrets break floats).
           AIRPATROL_PRICE_AREA: ${{ secrets.AIRPATROL_PRICE_AREA }}
           AIRPATROL_PUMP_KW: ${{ secrets.AIRPATROL_PUMP_KW }}
           AIRPATROL_UNIT_ID: ${{ secrets.AIRPATROL_UNIT_ID }}
@@ -52,4 +53,10 @@ jobs:
           set -euo pipefail
           test -n "${AIRPATROL_EMAIL:-}"
           test -n "${AIRPATROL_PASSWORD:-}"
+          # Drop empty optional env so CLI defaults apply.
+          for key in AIRPATROL_PRICE_AREA AIRPATROL_PUMP_KW AIRPATROL_UNIT_ID; do
+            if [ -z "${!key:-}" ]; then
+              unset "$key"
+            fi
+          done
           python -m airpatrol_remote decide --apply --publish-report

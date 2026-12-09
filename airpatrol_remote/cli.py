@@ -22,9 +22,25 @@ from .state import load_state, minutes_since, save_state
 from .thermal import DEFAULT_HEAT_RISE_C_PER_HOUR, apply_decision_to_state
 
 
+def _env(name: str, default: str | None = None) -> str | None:
+    """Read env var; treat missing/blank (GitHub Actions empty secrets) as unset."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    text = raw.strip()
+    return text if text else default
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = _env(name)
+    if raw is None:
+        return default
+    return float(raw)
+
+
 def _credentials() -> tuple[str, str]:
-    email = os.environ.get("AIRPATROL_EMAIL", "").strip()
-    password = os.environ.get("AIRPATROL_PASSWORD", "").strip()
+    email = _env("AIRPATROL_EMAIL", "") or ""
+    password = _env("AIRPATROL_PASSWORD", "") or ""
     if not email or not password:
         raise SystemExit(
             "Set AIRPATROL_EMAIL and AIRPATROL_PASSWORD "
@@ -34,7 +50,7 @@ def _credentials() -> tuple[str, str]:
 
 
 def _unit_id(explicit: str | None) -> str | None:
-    return (explicit or os.environ.get("AIRPATROL_UNIT_ID") or "").strip() or None
+    return (explicit or _env("AIRPATROL_UNIT_ID") or "").strip() or None
 
 
 def _print_json(data: Any) -> None:
@@ -256,7 +272,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     decide.add_argument(
         "--price-area",
-        default=os.environ.get("AIRPATROL_PRICE_AREA", "SE3"),
+        default=_env("AIRPATROL_PRICE_AREA", "SE3"),
         help="Nord Pool area SE1–SE4 when auto-fetching price (default SE3)",
     )
     decide.add_argument(
@@ -308,7 +324,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     decide.add_argument(
         "--state-path",
-        default=os.environ.get("AIRPATROL_STATE_PATH", ".airpatrol_state.json"),
+        default=_env("AIRPATROL_STATE_PATH", ".airpatrol_state.json"),
         help="JSON file for trusted temp / heat-run timing (default .airpatrol_state.json)",
     )
     decide.add_argument(
@@ -341,7 +357,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     decide.add_argument(
         "--docs-dir",
-        default=os.environ.get("AIRPATROL_DOCS_DIR", "docs"),
+        default=_env("AIRPATROL_DOCS_DIR", "docs"),
         help="Directory for the public decision report (default docs/)",
     )
     decide.add_argument(
@@ -357,7 +373,7 @@ def build_parser() -> argparse.ArgumentParser:
     decide.add_argument(
         "--pump-kw",
         type=float,
-        default=float(os.environ.get("AIRPATROL_PUMP_KW", DEFAULT_PUMP_KW)),
+        default=_env_float("AIRPATROL_PUMP_KW", DEFAULT_PUMP_KW),
         help=(
             "Assumed electrical draw kW while heating, for SEK savings estimates "
             f"(default {DEFAULT_PUMP_KW}; %% savings do not depend on this)"
