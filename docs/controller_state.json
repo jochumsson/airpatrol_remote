@@ -1,6 +1,6 @@
 {
-  "heat_started_at": "2026-12-09T21:46:18.442331+00:00",
-  "last_change_at": "2026-12-09T21:46:18.442331+00:00",
+  "heat_started_at": "2026-12-09T21:46:29.593843+00:00",
+  "last_change_at": "2026-12-09T21:46:29.593843+00:00",
   "last_effective_temp_c": 13.75,
   "last_mode": "heat",
   "last_sensor_temp_c": 13.75,
@@ -9,5 +9,5 @@
   "last_trusted_temp_c": 13.75,
   "temp_at_heat_start_c": 13.75,
   "unit_id": "47176",
-  "updated_at": "2026-12-09T21:46:18.442345+00:00"
+  "updated_at": "2026-12-09T21:46:29.593860+00:00"
 }
