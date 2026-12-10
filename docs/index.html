@@ -273,6 +273,9 @@
           <td class="${actionClass(e.action)}">${e.action || "—"}</td>
           <td>${fmtNum(e.sensor_c)}</td>
           <td>${fmtNum(e.effective_c)}</td>
+          <td>${fmtNum(e.outdoor_c)}</td>
+          <td>${e.weather || "—"}</td>
+          <td>${fmtNum(e.wind_ms, 1)}</td>
           <td>${e.thermal_source || "—"}</td>
           <td>${fmtNum(e.price_sek_per_kwh, 3)}</td>
           <td class="${bandClass(e.price_band)}">${e.price_band || "—"}</td>
@@ -288,6 +291,9 @@
               <th>Action</th>
               <th>Sensor °C</th>
               <th>Effective °C</th>
+              <th>Outdoor °C</th>
+              <th>Weather</th>
+              <th>Wind m/s</th>
               <th>Temp source</th>
               <th>Spot SEK</th>
               <th>Band</th>
