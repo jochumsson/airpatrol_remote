@@ -13,11 +13,14 @@ from aiohttp import ClientSession
 from .prices import STOCKHOLM, _load_slots
 
 DEFAULT_PUMP_KW = 1.0
+# Approximate add-on on top of Nord Pool spot: moms + nät/transfer (SEK/kWh).
+DEFAULT_PRICE_SURCHARGE_SEK = 0.8
 SAVINGS_FIELDS = [
     "day",
     "computed_at_stockholm",
     "price_area",
     "pump_kw",
+    "price_surcharge_sek",
     "hours_total",
     "hours_on",
     "hours_off",
@@ -38,6 +41,7 @@ async def maybe_compute_previous_day_savings(
     state: dict[str, Any],
     price_area: str = "SE3",
     pump_kw: float = DEFAULT_PUMP_KW,
+    price_surcharge_sek: float = DEFAULT_PRICE_SURCHARGE_SEK,
     now: datetime | None = None,
     force_day: date | None = None,
 ) -> dict[str, Any] | None:
@@ -62,6 +66,7 @@ async def maybe_compute_previous_day_savings(
         docs_dir=docs_dir,
         price_area=price_area,
         pump_kw=pump_kw,
+        price_surcharge_sek=price_surcharge_sek,
         now=current,
     )
     state["last_daily_savings_day"] = target.isoformat()
@@ -75,15 +80,19 @@ async def compute_day_savings(
     docs_dir: Path,
     price_area: str = "SE3",
     pump_kw: float = DEFAULT_PUMP_KW,
+    price_surcharge_sek: float = DEFAULT_PRICE_SURCHARGE_SEK,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Compare always-on boost cost vs actual on-time using history + spot prices.
 
     Percentage savings cancel out ``pump_kw`` (same assumed draw when on).
-    SEK values scale with ``pump_kw`` and are estimates (spot only, excl. moms/nät).
+    SEK values use ``(spot + surcharge) * pump_kw``; surcharge approximates
+    moms + nät/transfer (default +0.8 SEK/kWh).
     """
     if pump_kw <= 0:
         raise ValueError("pump_kw must be > 0")
+    if price_surcharge_sek < 0:
+        raise ValueError("price_surcharge_sek must be >= 0")
 
     area = price_area.upper().strip()
     slots = await _load_slots(session, area, day)
@@ -92,7 +101,12 @@ async def compute_day_savings(
 
     history = _read_history_csv(docs_dir / "history.csv")
     events = _on_off_events(history)
-    totals = summarize_savings_from_slots(slots, events, pump_kw=pump_kw)
+    totals = summarize_savings_from_slots(
+        slots,
+        events,
+        pump_kw=pump_kw,
+        price_surcharge_sek=price_surcharge_sek,
+    )
 
     current = now.astimezone(STOCKHOLM) if now else datetime.now(STOCKHOLM)
     row = {
@@ -100,10 +114,11 @@ async def compute_day_savings(
         "computed_at_stockholm": current.strftime("%Y-%m-%d %H:%M:%S %Z"),
         "price_area": area,
         "pump_kw": pump_kw,
+        "price_surcharge_sek": price_surcharge_sek,
         **totals,
         "note": (
             "baseline=always-on at boost; actual=on-time from decide history; "
-            "SEK uses assumed pump_kw * spot (excl. moms/nät); "
+            f"SEK uses pump_kw * (spot + {price_surcharge_sek} moms/nät approx); "
             "% is independent of pump_kw"
         ),
     }
@@ -116,6 +131,7 @@ def summarize_savings_from_slots(
     events: list[tuple[datetime, bool]],
     *,
     pump_kw: float,
+    price_surcharge_sek: float = DEFAULT_PRICE_SURCHARGE_SEK,
 ) -> dict[str, Any]:
     baseline_price_hours = 0.0
     actual_price_hours = 0.0
@@ -126,7 +142,7 @@ def summarize_savings_from_slots(
         start = datetime.fromisoformat(slot["time_start"]).astimezone(STOCKHOLM)
         end = datetime.fromisoformat(slot["time_end"]).astimezone(STOCKHOLM)
         hours = max(0.0, (end - start).total_seconds() / 3600.0)
-        price = float(slot["SEK_per_kWh"])
+        price = float(slot["SEK_per_kWh"]) + float(price_surcharge_sek)
         on = _was_on_at(events, start)
         baseline_price_hours += price * hours
         hours_total += hours

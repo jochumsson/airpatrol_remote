@@ -264,6 +264,7 @@ INDEX_HTML = """<!DOCTYPE html>
             <td>${fmtNum(e.hours_on, 2)}</td>
             <td>${fmtNum(e.hours_off, 2)}</td>
             <td>${fmtNum(e.pump_kw, 2)}</td>
+            <td>${fmtNum(e.price_surcharge_sek, 2)}</td>
           </tr>
         `).join("");
         document.getElementById("savings-wrap").innerHTML = `
@@ -278,6 +279,7 @@ INDEX_HTML = """<!DOCTYPE html>
                 <th>Hours on</th>
                 <th>Hours off</th>
                 <th>Assumed kW</th>
+                <th>Surcharge SEK/kWh</th>
               </tr>
             </thead>
             <tbody>${rows}</tbody>

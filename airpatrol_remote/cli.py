@@ -17,7 +17,11 @@ from .client import UNIT_MIN_SETPOINT_C, connect, get_status, set_climate
 from .decide import decide_action
 from .prices import fetch_current_spot_sek
 from .report import ensure_docs, publish_docs, record_decision
-from .savings import DEFAULT_PUMP_KW, maybe_compute_previous_day_savings
+from .savings import (
+    DEFAULT_PRICE_SURCHARGE_SEK,
+    DEFAULT_PUMP_KW,
+    maybe_compute_previous_day_savings,
+)
 from .state import load_state, minutes_since, save_state
 from .thermal import DEFAULT_HEAT_RISE_C_PER_HOUR, apply_decision_to_state
 from .weather import (
@@ -213,6 +217,7 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
                 state=new_state,
                 price_area=args.price_area,
                 pump_kw=args.pump_kw,
+                price_surcharge_sek=args.price_surcharge,
                 force_day=force_day,
             )
             if savings_info is not None:
@@ -422,6 +427,17 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Assumed electrical draw kW while heating, for SEK savings estimates "
             f"(default {DEFAULT_PUMP_KW}; %% savings do not depend on this)"
+        ),
+    )
+    decide.add_argument(
+        "--price-surcharge",
+        type=float,
+        default=_env_float(
+            "AIRPATROL_PRICE_SURCHARGE_SEK", DEFAULT_PRICE_SURCHARGE_SEK
+        ),
+        help=(
+            "Added to spot SEK/kWh for savings (moms + nät/transfer approx; "
+            f"default {DEFAULT_PRICE_SURCHARGE_SEK})"
         ),
     )
     decide.add_argument(

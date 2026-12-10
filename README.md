@@ -123,10 +123,10 @@ Page: `https://<user>.github.io/airpatrol_remote/` · raw CSV: `.../history.csv`
 
 On the Stockholm **00:xx** hourly run, the controller writes **`docs/savings.csv`** for the **previous day**:
 
-- **Baseline** = cost if the pump had run **all day** at boost (spot × hours × `--pump-kw`)
+- **Baseline** = cost if the pump had run **all day** at boost \((spot + surcharge) × hours × `--pump-kw`\)
 - **Actual** = same, but only for hours the decide history shows the unit **on**
 - **`saved_pct`** = \((baseline - actual) / baseline\) — independent of `--pump-kw`
-- **`saved_sek`** = estimate using assumed `--pump-kw` (default 1.0; spot only, excl. moms/nät)
+- **`saved_sek`** = estimate using `--pump-kw` (default 1.0) and `--price-surcharge` (default **+0.8 SEK/kWh** for moms + nät/transfer)
 
 ```bash
 # force compute for a given day (testing)
