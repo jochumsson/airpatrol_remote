@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import os
 import shutil
 import subprocess
@@ -432,13 +433,16 @@ def publish_docs(
     message: str | None = None,
     report_branch: str | None = None,
 ) -> dict[str, Any]:
-    """Commit local docs/ and sync them onto the Pages branch tip (default: main).
+    """Merge local docs/ onto the Pages branch tip (default: main) and push.
 
     Cursor Automations run on ephemeral ``cursor/bc-...`` branches that often
     diverge from ``main``. Pushing ``HEAD:main`` then fails as non-fast-forward,
-    and a plain ``git push`` only updates the throwaway branch. This copies the
-    current ``docs/`` tree onto ``origin/<report-branch>`` via a temporary
-    worktree and fast-forward pushes that tip.
+    and a plain ``git push`` only updates the throwaway branch.
+
+    Concurrent agents also race: each checks out a stale ``docs/history.csv``,
+    appends one row, then used to *replace* tip ``docs/`` entirely — wiping the
+    other agent's rows. This now starts from ``origin/<report-branch>``, merges
+    CSV history/savings by key, and only overlays other local docs files.
     """
     root = ensure_docs(docs_dir)
     repo = Path.cwd()
@@ -486,9 +490,8 @@ def publish_docs(
 
     try:
         dest = work / rel
-        if dest.exists():
-            shutil.rmtree(dest)
-        shutil.copytree(root, dest)
+        dest.mkdir(parents=True, exist_ok=True)
+        merge_info = _merge_docs_onto_tip(local_docs=root, tip_docs=dest)
 
         subprocess.run(["git", "add", "--", rel], check=True, cwd=work)
         wt_staged = subprocess.run(
@@ -503,6 +506,7 @@ def publish_docs(
                 "published": False,
                 "reason": "no_docs_changes",
                 "branch": branch,
+                "merge": merge_info,
             }
 
         subprocess.run(["git", "commit", "-m", msg], check=True, cwd=work)
@@ -518,16 +522,109 @@ def publish_docs(
                 "reason": "push_failed",
                 "branch": branch,
                 "stderr": (push.stderr or push.stdout)[-500:],
+                "merge": merge_info,
             }
         return {
             "published": True,
             "files": wt_staged.splitlines(),
             "message": msg,
             "branch": branch,
-            "method": "worktree_sync",
+            "method": "worktree_merge",
+            "merge": merge_info,
         }
     finally:
         _cleanup_publish_worktree(repo, work)
+
+
+def _merge_docs_onto_tip(*, local_docs: Path, tip_docs: Path) -> dict[str, Any]:
+    """Merge local decision CSVs into tip docs/; overlay other local files."""
+    tip_docs.mkdir(parents=True, exist_ok=True)
+
+    hist_path = "history.csv"
+    tip_hist = _read_csv(tip_docs / hist_path)
+    local_hist = _read_csv(local_docs / hist_path)
+    merged_hist = _merge_csv_rows(
+        tip_hist, local_hist, key_fields=("ts_utc", "ts_stockholm")
+    )
+    _write_csv(tip_docs / hist_path, merged_hist)
+
+    sav_path = "savings.csv"
+    tip_sav = _read_csv_fields(tip_docs / sav_path, SAVINGS_FIELDS)
+    local_sav = _read_csv_fields(local_docs / sav_path, SAVINGS_FIELDS)
+    merged_sav = _merge_csv_rows(tip_sav, local_sav, key_fields=("day",))
+    _write_csv_fields(tip_docs / sav_path, merged_sav, SAVINGS_FIELDS)
+
+    # HTML shell + any other local artifacts (e.g. controller_state.json).
+    overlaid: list[str] = []
+    for path in local_docs.iterdir():
+        if not path.is_file():
+            continue
+        if path.name in {hist_path, sav_path}:
+            continue
+        dest = tip_docs / path.name
+        if path.name == "controller_state.json" and dest.exists():
+            if not _state_is_newer(path, dest):
+                continue
+        shutil.copy2(path, dest)
+        overlaid.append(path.name)
+
+    return {
+        "history_rows": len(merged_hist),
+        "history_tip": len(tip_hist),
+        "history_local": len(local_hist),
+        "savings_rows": len(merged_sav),
+        "overlaid": overlaid,
+    }
+
+
+def _merge_csv_rows(
+    tip_rows: list[dict[str, Any]],
+    local_rows: list[dict[str, Any]],
+    *,
+    key_fields: tuple[str, ...],
+) -> list[dict[str, Any]]:
+    """Union tip + local rows; local wins on the same key; newest-first."""
+    by_key: dict[str, dict[str, Any]] = {}
+    order_keys: list[str] = []
+
+    def _key(row: dict[str, Any]) -> str | None:
+        for field in key_fields:
+            val = row.get(field)
+            if val is not None and str(val).strip() != "":
+                return str(val)
+        return None
+
+    for row in tip_rows + local_rows:
+        key = _key(row)
+        if key is None:
+            continue
+        if key not in by_key:
+            order_keys.append(key)
+        by_key[key] = row
+
+    merged = [by_key[k] for k in order_keys]
+
+    def _sort_key(row: dict[str, Any]) -> str:
+        return str(row.get("ts_utc") or row.get("day") or row.get("ts_stockholm") or "")
+
+    merged.sort(key=_sort_key, reverse=True)
+    return merged[:MAX_CSV_ROWS]
+
+
+def _state_is_newer(local: Path, tip: Path) -> bool:
+    """Prefer controller_state.json with the later updated_at (or local if unclear)."""
+    try:
+        local_data = json.loads(local.read_text(encoding="utf-8"))
+        tip_data = json.loads(tip.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return True
+    local_ts = str(local_data.get("updated_at") or "")
+    tip_ts = str(tip_data.get("updated_at") or "")
+    if not local_ts:
+        return False
+    if not tip_ts:
+        return True
+    return local_ts >= tip_ts
 
 
 def _cleanup_publish_worktree(repo: Path, work: Path) -> None:
@@ -566,16 +663,29 @@ def _band_from_reasons(reasons: Any) -> str | None:
 
 
 def _read_csv(path: Path) -> list[dict[str, Any]]:
+    return _read_csv_fields(path, CSV_FIELDS)
+
+
+def _read_csv_fields(path: Path, fields: list[str]) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     with path.open("r", encoding="utf-8", newline="") as fh:
         reader = csv.DictReader(fh)
-        return [dict(row) for row in reader]
+        rows: list[dict[str, Any]] = []
+        for row in reader:
+            rows.append({k: row.get(k, "") for k in fields})
+        return rows
 
 
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
+    _write_csv_fields(path, rows, CSV_FIELDS)
+
+
+def _write_csv_fields(
+    path: Path, rows: list[dict[str, Any]], fields: list[str]
+) -> None:
     with path.open("w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=CSV_FIELDS, extrasaction="ignore")
+        writer = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         for row in rows:
-            writer.writerow({k: row.get(k, "") for k in CSV_FIELDS})
+            writer.writerow({k: row.get(k, "") for k in fields})
