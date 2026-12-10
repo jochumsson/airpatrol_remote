@@ -46,6 +46,7 @@ jobs:
           # Optional secrets: only export when non-empty (blank secrets break floats).
           AIRPATROL_PRICE_AREA: ${{ secrets.AIRPATROL_PRICE_AREA }}
           AIRPATROL_PUMP_KW: ${{ secrets.AIRPATROL_PUMP_KW }}
+          AIRPATROL_PRICE_SURCHARGE_SEK: ${{ secrets.AIRPATROL_PRICE_SURCHARGE_SEK }}
           AIRPATROL_UNIT_ID: ${{ secrets.AIRPATROL_UNIT_ID }}
           AIRPATROL_REPORT_BRANCH: main
           # Persist thermal anchors on main with the CSV publish (fresh
@@ -56,7 +57,7 @@ jobs:
           test -n "${AIRPATROL_EMAIL:-}"
           test -n "${AIRPATROL_PASSWORD:-}"
           # Drop empty optional env so CLI defaults apply.
-          for key in AIRPATROL_PRICE_AREA AIRPATROL_PUMP_KW AIRPATROL_UNIT_ID; do
+          for key in AIRPATROL_PRICE_AREA AIRPATROL_PUMP_KW AIRPATROL_PRICE_SURCHARGE_SEK AIRPATROL_UNIT_ID; do
             if [ -z "${!key:-}" ]; then
               unset "$key"
             fi
