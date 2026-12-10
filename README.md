@@ -102,7 +102,8 @@ Example: trusted 13°C at heat start, 30 minutes later → estimate ≈ 13.75°C
 
 ## Decision report (CSV + GitHub Pages)
 
-Every `decide` run appends one row to **`docs/history.csv`** (Excel / Power Query / sheets friendly).  
+Every `decide` run appends one row to **`docs/history.csv`** (Excel / Power Query / sheets friendly), including outdoor weather from Open-Meteo (`outdoor_c`, `weather`, `wind_ms`).  
+Set `AIRPATROL_LAT` / `AIRPATROL_LON` for the cottage (defaults to Stockholm).  
 `docs/index.html` is only a viewer for the **latest ~48 rows** (~2 days hourly). Full history stays in the CSV.
 
 ```bash

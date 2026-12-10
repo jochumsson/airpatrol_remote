@@ -34,6 +34,12 @@ def test_record_decision_writes_csv_and_index(tmp_path: Path):
         applied=None,
         dry_run=True,
         docs_dir=docs,
+        weather={
+            "outdoor_c": -3.2,
+            "weather": "snow_light",
+            "weather_code": 71,
+            "wind_ms": 4.1,
+        },
     )
     assert out["format"] == "csv"
     assert out["entries"] == 1
@@ -44,7 +50,14 @@ def test_record_decision_writes_csv_and_index(tmp_path: Path):
     text = (docs / "history.csv").read_text(encoding="utf-8")
     assert "leave" in text
     assert "Controller 0" in text
-    assert "sensor_c" in text.splitlines()[0]
+    header = text.splitlines()[0]
+    assert "sensor_c" in header
+    assert "outdoor_c" in header
+    assert "weather" in header
+    assert "-3.2" in text
+    assert "snow_light" in text
+    html = (docs / "index.html").read_text(encoding="utf-8")
+    assert "Outdoor °C" in html
 
 
 def test_ensure_docs_creates_csv(tmp_path: Path):

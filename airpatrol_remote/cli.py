@@ -20,6 +20,7 @@ from .report import ensure_docs, publish_docs, record_decision
 from .savings import DEFAULT_PUMP_KW, maybe_compute_previous_day_savings
 from .state import load_state, minutes_since, save_state
 from .thermal import DEFAULT_HEAT_RISE_C_PER_HOUR, apply_decision_to_state
+from .weather import DEFAULT_LAT, DEFAULT_LON, fetch_outdoor_weather
 
 
 def _env(name: str, default: str | None = None) -> str | None:
@@ -168,8 +169,15 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
         report_info: dict[str, Any] | None = None
         savings_info: dict[str, Any] | None = None
         publish_info: dict[str, Any] | None = None
+        weather_info: dict[str, Any] | None = None
         docs_dir = Path(args.docs_dir)
         if not args.no_record_report:
+            if not args.no_fetch_weather:
+                weather_info = await fetch_outdoor_weather(
+                    session,
+                    latitude=args.weather_lat,
+                    longitude=args.weather_lon,
+                )
             price_for_report = {
                 **(price_info or {}),
                 "sek_per_kwh": price,
@@ -182,6 +190,7 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
                 applied=applied,
                 dry_run=bool(args.dry_run),
                 docs_dir=docs_dir,
+                weather=weather_info,
             )
 
         force_day = None
@@ -216,6 +225,7 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
             "state_path": str(saved),
             "state": new_state,
             "report": report_info,
+            "weather": weather_info,
             "daily_savings": savings_info,
             "publish": publish_info,
         }
@@ -367,6 +377,23 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-record-report",
         action="store_true",
         help="Do not append this run to docs/history.csv",
+    )
+    decide.add_argument(
+        "--no-fetch-weather",
+        action="store_true",
+        help="Skip Open-Meteo outdoor weather when recording history",
+    )
+    decide.add_argument(
+        "--weather-lat",
+        type=float,
+        default=_env_float("AIRPATROL_LAT", DEFAULT_LAT),
+        help=f"Latitude for outdoor weather (default {DEFAULT_LAT}, Stockholm)",
+    )
+    decide.add_argument(
+        "--weather-lon",
+        type=float,
+        default=_env_float("AIRPATROL_LON", DEFAULT_LON),
+        help=f"Longitude for outdoor weather (default {DEFAULT_LON}, Stockholm)",
     )
     decide.add_argument(
         "--publish-report",

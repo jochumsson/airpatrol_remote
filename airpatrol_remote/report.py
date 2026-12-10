@@ -31,6 +31,10 @@ CSV_FIELDS = [
     "estimated_c",
     "thermal_source",
     "hours_heating",
+    "outdoor_c",
+    "weather",
+    "weather_code",
+    "wind_ms",
     "price_sek_per_kwh",
     "price_band",
     "price_area",
@@ -317,6 +321,9 @@ INDEX_HTML = """<!DOCTYPE html>
           <td class="${actionClass(e.action)}">${e.action || "—"}</td>
           <td>${fmtNum(e.sensor_c)}</td>
           <td>${fmtNum(e.effective_c)}</td>
+          <td>${fmtNum(e.outdoor_c)}</td>
+          <td>${e.weather || "—"}</td>
+          <td>${fmtNum(e.wind_ms, 1)}</td>
           <td>${e.thermal_source || "—"}</td>
           <td>${fmtNum(e.price_sek_per_kwh, 3)}</td>
           <td class="${bandClass(e.price_band)}">${e.price_band || "—"}</td>
@@ -332,6 +339,9 @@ INDEX_HTML = """<!DOCTYPE html>
               <th>Action</th>
               <th>Sensor °C</th>
               <th>Effective °C</th>
+              <th>Outdoor °C</th>
+              <th>Weather</th>
+              <th>Wind m/s</th>
               <th>Temp source</th>
               <th>Spot SEK</th>
               <th>Band</th>
@@ -382,6 +392,7 @@ def record_decision(
     applied: dict[str, Any] | None,
     dry_run: bool,
     docs_dir: Path | None = None,
+    weather: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Append one decision row to docs/history.csv and refresh the HTML shell."""
     root = ensure_docs(docs_dir)
@@ -389,6 +400,7 @@ def record_decision(
     now = datetime.now(timezone.utc)
     thermal = decision.get("thermal") or {}
     changes = (applied or {}).get("changes")
+    wx = weather or {}
     entry = {
         "ts_stockholm": now.astimezone(STOCKHOLM).strftime("%Y-%m-%d %H:%M:%S %Z"),
         "ts_utc": now.isoformat(),
@@ -400,6 +412,10 @@ def record_decision(
         "estimated_c": thermal.get("estimated_c"),
         "thermal_source": thermal.get("source"),
         "hours_heating": thermal.get("hours_heating"),
+        "outdoor_c": wx.get("outdoor_c"),
+        "weather": wx.get("weather") or "",
+        "weather_code": wx.get("weather_code"),
+        "wind_ms": wx.get("wind_ms"),
         "price_sek_per_kwh": (price or {}).get("sek_per_kwh"),
         "price_band": (price or {}).get("band")
         or _band_from_reasons(decision.get("reasons")),
