@@ -324,8 +324,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     decide.add_argument(
         "--state-path",
-        default=_env("AIRPATROL_STATE_PATH", ".airpatrol_state.json"),
-        help="JSON file for trusted temp / heat-run timing (default .airpatrol_state.json)",
+        default=_env("AIRPATROL_STATE_PATH", "docs/controller_state.json"),
+        help=(
+            "JSON file for trusted temp / heat-run timing "
+            "(default docs/controller_state.json so Cursor/Actions persist on main)"
+        ),
     )
     decide.add_argument(
         "--min-on-minutes",

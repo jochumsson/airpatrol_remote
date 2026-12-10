@@ -96,7 +96,7 @@ AirPatrol’s room reading spikes when warm air hits the controller. The control
 
 - **Trusts the sensor while the unit is off** (after a short post-heat settle)
 - **While heating**, estimates room temp from the last trusted off reading + `--heat-rise-per-hour` (default **1.5°C/h**, ~30 m²)
-- Persists anchors in a JSON state file between runs (`AIRPATROL_STATE_PATH`, default `.airpatrol_state.json` locally / gitignored). GitHub Actions uses `docs/controller_state.json` so the hourly job can reload trusted temp / heat-start time from `main`.
+- Persists anchors in `docs/controller_state.json` between runs (override with `AIRPATROL_STATE_PATH`). That file is published to `main` with the decision report so the next Cursor/Actions run reloads trusted temp / heat-start time.
 
 Example: trusted 13°C at heat start, 30 minutes later → estimate ≈ 13.75°C even if the sensor says 24°C.
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_STATE_PATH = Path(
-    os.environ.get("AIRPATROL_STATE_PATH", ".airpatrol_state.json")
+    os.environ.get("AIRPATROL_STATE_PATH", "docs/controller_state.json")
 )
 
 

@@ -39,7 +39,7 @@ export AIRPATROL_REPORT_BRANCH=main
 python -m airpatrol_remote decide --apply --publish-report
 ```
 
-**Critical:** without `AIRPATROL_STATE_PATH=docs/controller_state.json`, Cursor starts with empty thermal state, trusts a heat-spiked sensor (~18°C), and turns heat off wrongly.
+Keep the `AIRPATROL_STATE_PATH` export (or rely on the code default `docs/controller_state.json`). Without that file, Cursor trusts a heat-spiked sensor (~18°C) and turns heat off wrongly.
 
 7. Save. Prefer waiting for the scheduled `:05`/`:35` run over another Test (Tests can race a just-started heat cycle).
 
