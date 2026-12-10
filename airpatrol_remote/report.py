@@ -17,8 +17,8 @@ from .savings import SAVINGS_FIELDS
 STOCKHOLM = ZoneInfo("Europe/Stockholm")
 DEFAULT_DOCS_DIR = Path("docs")
 MAX_CSV_ROWS = 20000
-PAGE_RECENT_ROWS = 48  # ~2 days at hourly cadence
-PAGE_SAVINGS_ROWS = 14
+PAGE_RECENT_ROWS = 48  # legacy viewer hint; page now filters by calendar month
+PAGE_SAVINGS_ROWS = 31  # up to one month of daily savings rows in the month view
 
 CSV_FIELDS = [
     "ts_stockholm",
@@ -51,7 +51,7 @@ INDEX_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AirPatrol — recent decisions</title>
+  <title>AirPatrol — monthly decisions</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -92,17 +92,77 @@ INDEX_HTML = """<!DOCTYPE html>
       letter-spacing: -0.02em;
       margin: 0 0 0.35rem;
     }
+    h2 {
+      font-family: Fraunces, Georgia, serif;
+      font-weight: 600;
+      font-size: 1.25rem;
+      margin: 1.75rem 0 0.75rem;
+    }
     .lede {
       color: var(--muted);
       max-width: 42rem;
       line-height: 1.5;
-      margin: 0 0 1.75rem;
+      margin: 0 0 1.5rem;
+    }
+    .month-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+    .month-nav button {
+      font: inherit;
+      cursor: pointer;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--ink);
+      padding: 0.45rem 0.85rem;
+    }
+    .month-nav button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .month-label {
+      font-family: Fraunces, Georgia, serif;
+      font-size: 1.35rem;
+      font-weight: 600;
+      min-width: 12rem;
+      text-align: center;
+    }
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1.5rem;
+    }
+    .summary .stat {
+      border: 1px solid var(--line);
+      background: var(--card);
+      backdrop-filter: blur(6px);
+      padding: 0.9rem 1rem;
+    }
+    .summary .stat .label {
+      color: var(--muted);
+      font-size: 0.82rem;
+      margin-bottom: 0.25rem;
+    }
+    .summary .stat .value {
+      font-family: Fraunces, Georgia, serif;
+      font-size: 1.55rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .summary .stat .hint {
+      color: var(--muted);
+      font-size: 0.78rem;
+      margin-top: 0.2rem;
     }
     .meta {
       display: flex;
       flex-wrap: wrap;
       gap: 0.75rem 1.25rem;
-      margin-bottom: 1.5rem;
+      margin-bottom: 0.85rem;
       color: var(--muted);
       font-size: 0.95rem;
     }
@@ -121,6 +181,7 @@ INDEX_HTML = """<!DOCTYPE html>
       background: var(--card);
       backdrop-filter: blur(8px);
       overflow: auto;
+      max-height: min(70vh, 42rem);
     }
     table {
       width: 100%;
@@ -169,26 +230,42 @@ INDEX_HTML = """<!DOCTYPE html>
 </head>
 <body>
   <main>
-    <h1>AirPatrol recent decisions</h1>
+    <h1>AirPatrol Lillstugan</h1>
     <p class="lede">
-      Latest controller runs only. Full decision history:
-      <a href="history.csv"><code>history.csv</code></a>.
-      Daily savings vs always-on boost:
-      <a href="savings.csv"><code>savings.csv</code></a> (Excel-friendly).
+      Month view of controller decisions and estimated savings vs always-on boost.
+      Full data: <a href="history.csv"><code>history.csv</code></a>,
+      <a href="savings.csv"><code>savings.csv</code></a>.
     </p>
+
+    <div class="month-nav">
+      <button type="button" id="prev-month" aria-label="Previous month">← Previous</button>
+      <div class="month-label" id="month-label">…</div>
+      <button type="button" id="next-month" aria-label="Next month">Next →</button>
+    </div>
+
+    <div class="summary" id="month-summary">
+      <div class="stat"><div class="label">Loading…</div><div class="value">—</div></div>
+    </div>
+
+    <h2>Daily savings</h2>
     <div class="meta" id="savings-meta">Loading savings…</div>
-    <div class="panel" id="savings-wrap" style="margin-bottom:1.5rem"><div class="empty">Loading savings…</div></div>
+    <div class="panel" id="savings-wrap"><div class="empty">Loading savings…</div></div>
+
+    <h2>Decisions</h2>
     <div class="meta" id="meta">Loading…</div>
-    <div class="panel" id="table-wrap"><div class="empty">Loading recent rows…</div></div>
+    <div class="panel" id="table-wrap"><div class="empty">Loading decisions…</div></div>
+
     <footer>
-      Showing up to __PAGE_RECENT_ROWS__ newest decision rows and
-      __PAGE_SAVINGS_ROWS__ daily savings rows · Full data in CSV files ·
-      Europe/Stockholm
+      Europe/Stockholm · Savings use assumed pump kW and spot + surcharge ·
+      Incomplete months sum only days already computed
     </footer>
   </main>
   <script>
-    const RECENT_LIMIT = __PAGE_RECENT_ROWS__;
-    const SAVINGS_LIMIT = __PAGE_SAVINGS_ROWS__;
+    const MONTH_NAMES = [
+      "January","February","March","April","May","June",
+      "July","August","September","October","November","December"
+    ];
+
     function fmtNum(v, digits=1) {
       if (v === null || v === undefined || v === "" || Number.isNaN(Number(v))) return "—";
       return Number(v).toFixed(digits);
@@ -232,92 +309,151 @@ INDEX_HTML = """<!DOCTYPE html>
         return obj;
       });
     }
-    async function loadSavings() {
-      try {
-        const res = await fetch("savings.csv", { cache: "no-store" });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const all = parseCsv(await res.text());
-        const recent = all.slice(0, SAVINGS_LIMIT);
-        const latest = recent[0];
-        document.getElementById("savings-meta").innerHTML = latest ? `
-          <span class="pill">Last day <strong>${latest.day}</strong></span>
-          <span class="pill">Saved <strong>${fmtNum(latest.saved_pct, 1)}%</strong></span>
-          <span class="pill">Saved SEK <strong>${fmtNum(latest.saved_sek, 2)}</strong></span>
-          <span class="pill">On <strong>${fmtNum(latest.hours_on, 1)} h</strong> / ${fmtNum(latest.hours_total, 1)} h</span>
-          <span class="pill"><a href="savings.csv">Download savings CSV</a></span>
-        ` : `
-          <span class="pill">No daily savings yet</span>
-          <span class="pill"><a href="savings.csv">savings.csv</a></span>
-        `;
-        if (!recent.length) {
-          document.getElementById("savings-wrap").innerHTML =
-            `<div class="empty">Daily savings appear after the midnight run.</div>`;
-          return;
-        }
-        const rows = recent.map(e => `
-          <tr>
-            <td>${e.day || "—"}</td>
-            <td>${fmtNum(e.saved_pct, 1)}%</td>
-            <td>${fmtNum(e.saved_sek, 2)}</td>
-            <td>${fmtNum(e.baseline_sek, 2)}</td>
-            <td>${fmtNum(e.actual_sek, 2)}</td>
-            <td>${fmtNum(e.hours_on, 2)}</td>
-            <td>${fmtNum(e.hours_off, 2)}</td>
-            <td>${fmtNum(e.pump_kw, 2)}</td>
-            <td>${fmtNum(e.price_surcharge_sek, 2)}</td>
-          </tr>
-        `).join("");
-        document.getElementById("savings-wrap").innerHTML = `
-          <table>
-            <thead>
-              <tr>
-                <th>Day</th>
-                <th>Saved %</th>
-                <th>Saved SEK</th>
-                <th>Always-on SEK</th>
-                <th>Actual SEK</th>
-                <th>Hours on</th>
-                <th>Hours off</th>
-                <th>Assumed kW</th>
-                <th>Surcharge SEK/kWh</th>
-              </tr>
-            </thead>
-            <tbody>${rows}</tbody>
-          </table>
-        `;
-      } catch (err) {
-        document.getElementById("savings-meta").textContent = "Could not load savings.csv";
-        document.getElementById("savings-wrap").innerHTML =
-          `<div class="empty">Failed to load savings.csv: ${err}</div>`;
-      }
+    function stockholmNow() {
+      return new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Stockholm" }));
     }
-    async function load() {
-      await loadSavings();
-      let entries = [];
-      try {
-        const res = await fetch("history.csv", { cache: "no-store" });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        entries = parseCsv(await res.text());
-      } catch (err) {
-        document.getElementById("meta").textContent = "Could not load history.csv";
-        document.getElementById("table-wrap").innerHTML =
-          `<div class="empty">Failed to load history.csv: ${err}</div>`;
+    function monthKeyFromDate(d) {
+      return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+    }
+    function shiftMonth(key, delta) {
+      const [y, m] = key.split("-").map(Number);
+      const dt = new Date(y, m - 1 + delta, 1);
+      return monthKeyFromDate(dt);
+    }
+    function labelForMonth(key) {
+      const [y, m] = key.split("-").map(Number);
+      return MONTH_NAMES[m - 1] + " " + y;
+    }
+    function rowMonth(row) {
+      if (row.day && /^\\d{4}-\\d{2}-\\d{2}$/.test(row.day)) return row.day.slice(0, 7);
+      const ts = row.ts_stockholm || row.ts_utc || "";
+      const m = ts.match(/(\\d{4})-(\\d{2})/);
+      return m ? m[1] + "-" + m[2] : "";
+    }
+    function num(v) {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : 0;
+    }
+
+    let allHistory = [];
+    let allSavings = [];
+    let availableMonths = [];
+    let selectedMonth = monthKeyFromDate(stockholmNow());
+
+    function collectMonths() {
+      const set = new Set();
+      allHistory.forEach(r => { const m = rowMonth(r); if (m) set.add(m); });
+      allSavings.forEach(r => { const m = rowMonth(r); if (m) set.add(m); });
+      const cur = monthKeyFromDate(stockholmNow());
+      set.add(cur);
+      return Array.from(set).sort();
+    }
+
+    function renderSummary(month) {
+      const days = allSavings
+        .filter(r => rowMonth(r) === month)
+        .sort((a, b) => (a.day < b.day ? 1 : -1));
+      let saved = 0, baseline = 0, actual = 0, kwh = 0, hoursOn = 0;
+      days.forEach(d => {
+        saved += num(d.saved_sek);
+        baseline += num(d.baseline_sek);
+        actual += num(d.actual_sek);
+        const kw = num(d.pump_kw) || 1.0;
+        hoursOn += num(d.hours_on);
+        kwh += num(d.hours_on) * kw;
+      });
+      const pct = baseline > 0 ? (saved / baseline) * 100 : null;
+      const decisions = allHistory.filter(r => rowMonth(r) === month).length;
+      document.getElementById("month-summary").innerHTML = `
+        <div class="stat">
+          <div class="label">Saved</div>
+          <div class="value">${pct === null ? "—" : fmtNum(pct, 1) + "%"}</div>
+          <div class="hint">${days.length ? days.length + " day(s) with savings" : "No daily savings yet"}</div>
+        </div>
+        <div class="stat">
+          <div class="label">Est. kWh used</div>
+          <div class="value">${days.length ? fmtNum(kwh, 1) : "—"}</div>
+          <div class="hint">${days.length ? fmtNum(hoursOn, 1) + " h heating" : "Awaiting midnight runs"}</div>
+        </div>
+        <div class="stat">
+          <div class="label">Est. saved SEK</div>
+          <div class="value">${days.length ? fmtNum(saved, 0) : "—"}</div>
+          <div class="hint">vs always-on boost</div>
+        </div>
+        <div class="stat">
+          <div class="label">Actual SEK</div>
+          <div class="value">${days.length ? fmtNum(actual, 0) : "—"}</div>
+          <div class="hint">baseline ${days.length ? fmtNum(baseline, 0) : "—"}</div>
+        </div>
+        <div class="stat">
+          <div class="label">Decisions</div>
+          <div class="value">${decisions}</div>
+          <div class="hint">logged this month</div>
+        </div>
+      `;
+    }
+
+    function renderSavings(month) {
+      const days = allSavings
+        .filter(r => rowMonth(r) === month)
+        .sort((a, b) => (a.day < b.day ? 1 : -1));
+      document.getElementById("savings-meta").innerHTML = `
+        <span class="pill">Days <strong>${days.length}</strong></span>
+        <span class="pill"><a href="savings.csv">Download savings CSV</a></span>
+      `;
+      if (!days.length) {
+        document.getElementById("savings-wrap").innerHTML =
+          `<div class="empty">No daily savings for this month yet (computed after Stockholm midnight).</div>`;
         return;
       }
-      // CSV is newest-first.
-      const recent = entries.slice(0, RECENT_LIMIT);
+      const rows = days.map(e => `
+        <tr>
+          <td>${e.day || "—"}</td>
+          <td>${fmtNum(e.saved_pct, 1)}%</td>
+          <td>${fmtNum(e.saved_sek, 2)}</td>
+          <td>${fmtNum(e.baseline_sek, 2)}</td>
+          <td>${fmtNum(e.actual_sek, 2)}</td>
+          <td>${fmtNum(e.hours_on, 2)}</td>
+          <td>${fmtNum(e.hours_off, 2)}</td>
+          <td>${fmtNum(num(e.hours_on) * (num(e.pump_kw) || 1), 2)}</td>
+          <td>${fmtNum(e.pump_kw, 2)}</td>
+          <td>${fmtNum(e.price_surcharge_sek, 2)}</td>
+        </tr>
+      `).join("");
+      document.getElementById("savings-wrap").innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Day</th>
+              <th>Saved %</th>
+              <th>Saved SEK</th>
+              <th>Always-on SEK</th>
+              <th>Actual SEK</th>
+              <th>Hours on</th>
+              <th>Hours off</th>
+              <th>Est. kWh</th>
+              <th>Assumed kW</th>
+              <th>Surcharge</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+
+    function renderHistory(month) {
+      const entries = allHistory.filter(r => rowMonth(r) === month);
       document.getElementById("meta").innerHTML = `
-        <span class="pill">Shown <strong>${recent.length}</strong> / ${entries.length} total</span>
-        <span class="pill">Latest <strong>${recent[0] ? recent[0].ts_stockholm : "—"}</strong></span>
-        <span class="pill">Action <strong>${recent[0] ? recent[0].action : "—"}</strong></span>
+        <span class="pill">Rows <strong>${entries.length}</strong></span>
+        <span class="pill">Latest <strong>${entries[0] ? (entries[0].ts_stockholm || "—") : "—"}</strong></span>
         <span class="pill"><a href="history.csv">Download decisions CSV</a></span>
       `;
-      if (!recent.length) {
+      if (!entries.length) {
         document.getElementById("table-wrap").innerHTML =
-          `<div class="empty">No decisions recorded yet.</div>`;
+          `<div class="empty">No decisions logged in this month.</div>`;
         return;
       }
-      const rows = recent.map(e => `
+      const rows = entries.map(e => `
         <tr>
           <td>${e.ts_stockholm || e.ts_utc || "—"}</td>
           <td class="${actionClass(e.action)}">${e.action || "—"}</td>
@@ -355,13 +491,73 @@ INDEX_HTML = """<!DOCTYPE html>
         </table>
       `;
     }
+
+    function render() {
+      document.getElementById("month-label").textContent = labelForMonth(selectedMonth);
+      const idx = availableMonths.indexOf(selectedMonth);
+      document.getElementById("prev-month").disabled = idx <= 0;
+      const cur = monthKeyFromDate(stockholmNow());
+      document.getElementById("next-month").disabled =
+        idx < 0 || idx >= availableMonths.length - 1 || selectedMonth >= cur;
+      const url = new URL(location.href);
+      url.searchParams.set("month", selectedMonth);
+      history.replaceState({}, "", url);
+      renderSummary(selectedMonth);
+      renderSavings(selectedMonth);
+      renderHistory(selectedMonth);
+    }
+
+    document.getElementById("prev-month").addEventListener("click", () => {
+      const idx = availableMonths.indexOf(selectedMonth);
+      if (idx > 0) {
+        selectedMonth = availableMonths[idx - 1];
+        render();
+      }
+    });
+    document.getElementById("next-month").addEventListener("click", () => {
+      const idx = availableMonths.indexOf(selectedMonth);
+      if (idx >= 0 && idx < availableMonths.length - 1) {
+        selectedMonth = availableMonths[idx + 1];
+        render();
+      }
+    });
+
+    async function load() {
+      try {
+        const [histRes, savRes] = await Promise.all([
+          fetch("history.csv", { cache: "no-store" }),
+          fetch("savings.csv", { cache: "no-store" }),
+        ]);
+        if (!histRes.ok) throw new Error("history.csv HTTP " + histRes.status);
+        allHistory = parseCsv(await histRes.text());
+        allSavings = savRes.ok ? parseCsv(await savRes.text()) : [];
+      } catch (err) {
+        document.getElementById("month-summary").innerHTML =
+          `<div class="stat"><div class="label">Error</div><div class="value">—</div><div class="hint">${err}</div></div>`;
+        document.getElementById("savings-wrap").innerHTML =
+          `<div class="empty">Failed to load data: ${err}</div>`;
+        document.getElementById("table-wrap").innerHTML =
+          `<div class="empty">Failed to load data: ${err}</div>`;
+        return;
+      }
+      availableMonths = collectMonths();
+      const params = new URLSearchParams(location.search);
+      const requested = params.get("month");
+      if (requested && availableMonths.includes(requested)) {
+        selectedMonth = requested;
+      } else {
+        selectedMonth = monthKeyFromDate(stockholmNow());
+        if (!availableMonths.includes(selectedMonth)) {
+          selectedMonth = availableMonths[availableMonths.length - 1] || selectedMonth;
+        }
+      }
+      render();
+    }
     load();
   </script>
 </body>
 </html>
-""".replace("__PAGE_RECENT_ROWS__", str(PAGE_RECENT_ROWS)).replace(
-    "__PAGE_SAVINGS_ROWS__", str(PAGE_SAVINGS_ROWS)
-)
+"""
 
 
 def ensure_docs(docs_dir: Path | None = None) -> Path:

@@ -58,6 +58,9 @@ def test_record_decision_writes_csv_and_index(tmp_path: Path):
     assert "snow_light" in text
     html = (docs / "index.html").read_text(encoding="utf-8")
     assert "Outdoor °C" in html
+    assert "Previous" in html
+    assert "month-summary" in html
+    assert "Est. saved SEK" in html
 
 
 def test_ensure_docs_creates_csv(tmp_path: Path):
@@ -66,7 +69,8 @@ def test_ensure_docs_creates_csv(tmp_path: Path):
     assert (docs / "history.csv").exists()
     html = (docs / "index.html").read_text(encoding="utf-8")
     assert "history.csv" in html
-    assert "RECENT_LIMIT" in html
+    assert "selectedMonth" in html
+    assert "Previous" in html
 
 
 def test_publish_docs_syncs_via_worktree_onto_report_branch(tmp_path: Path, monkeypatch):
