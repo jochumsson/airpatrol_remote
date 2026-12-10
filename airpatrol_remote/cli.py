@@ -20,7 +20,13 @@ from .report import ensure_docs, publish_docs, record_decision
 from .savings import DEFAULT_PUMP_KW, maybe_compute_previous_day_savings
 from .state import load_state, minutes_since, save_state
 from .thermal import DEFAULT_HEAT_RISE_C_PER_HOUR, apply_decision_to_state
-from .weather import DEFAULT_LAT, DEFAULT_LON, fetch_outdoor_weather
+from .weather import (
+    DEFAULT_FACILITY_NAME,
+    DEFAULT_LAT,
+    DEFAULT_LON,
+    facility_name,
+    fetch_outdoor_weather,
+)
 
 
 def _env(name: str, default: str | None = None) -> str | None:
@@ -177,6 +183,7 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
                     session,
                     latitude=args.weather_lat,
                     longitude=args.weather_lon,
+                    name=args.facility_name or facility_name(),
                 )
             price_for_report = {
                 **(price_info or {}),
@@ -384,16 +391,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Skip Open-Meteo outdoor weather when recording history",
     )
     decide.add_argument(
+        "--facility-name",
+        default=_env("AIRPATROL_FACILITY_NAME", DEFAULT_FACILITY_NAME),
+        help=(
+            "Human-readable facility location for weather "
+            f"(default {DEFAULT_FACILITY_NAME!r})"
+        ),
+    )
+    decide.add_argument(
         "--weather-lat",
         type=float,
         default=_env_float("AIRPATROL_LAT", DEFAULT_LAT),
-        help=f"Latitude for outdoor weather (default {DEFAULT_LAT}, Stockholm)",
+        help=f"Latitude for outdoor weather (default {DEFAULT_LAT}, Raggarön)",
     )
     decide.add_argument(
         "--weather-lon",
         type=float,
         default=_env_float("AIRPATROL_LON", DEFAULT_LON),
-        help=f"Longitude for outdoor weather (default {DEFAULT_LON}, Stockholm)",
+        help=f"Longitude for outdoor weather (default {DEFAULT_LON}, Raggarön)",
     )
     decide.add_argument(
         "--publish-report",

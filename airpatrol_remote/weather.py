@@ -2,15 +2,26 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from aiohttp import ClientSession
 
 _USER_AGENT = "airpatrol_remote/0.1 (+personal heat controller)"
 
-# Stockholm city centre — override with AIRPATROL_LAT / AIRPATROL_LON for the cottage.
-DEFAULT_LAT = 59.3293
-DEFAULT_LON = 18.0686
+# Default facility: Raggarön, Roslagen (Östhammar), Sweden.
+# Override with AIRPATROL_FACILITY_NAME / AIRPATROL_LAT / AIRPATROL_LON.
+DEFAULT_FACILITY_NAME = "Raggarön, Roslagen, Sweden"
+DEFAULT_LAT = 60.20
+DEFAULT_LON = 18.60
+
+
+def facility_name() -> str:
+    raw = os.environ.get("AIRPATROL_FACILITY_NAME")
+    if raw is None:
+        return DEFAULT_FACILITY_NAME
+    text = raw.strip()
+    return text if text else DEFAULT_FACILITY_NAME
 
 # WMO weather interpretation codes (Open-Meteo).
 _WEATHER_LABELS: dict[int, str] = {
@@ -56,11 +67,13 @@ async def fetch_outdoor_weather(
     *,
     latitude: float = DEFAULT_LAT,
     longitude: float = DEFAULT_LON,
+    name: str | None = None,
 ) -> dict[str, Any]:
     """Return current outdoor temp / weather / wind from Open-Meteo.
 
     On failure returns ``ok=False`` with empty fields so decide still records.
     """
+    place = (name or "").strip() or facility_name()
     url = "https://api.open-meteo.com/v1/forecast"
     params = {
         "latitude": latitude,
@@ -86,6 +99,7 @@ async def fetch_outdoor_weather(
             "weather_code": None,
             "weather": "",
             "wind_ms": None,
+            "facility": place,
             "latitude": latitude,
             "longitude": longitude,
             "source": "open-meteo",
@@ -105,6 +119,7 @@ async def fetch_outdoor_weather(
         "weather_code": code_i,
         "weather": weather_label(code_i),
         "wind_ms": float(wind) if wind is not None else None,
+        "facility": place,
         "latitude": latitude,
         "longitude": longitude,
         "source": "open-meteo",
