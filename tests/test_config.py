@@ -25,12 +25,32 @@ def test_load_repo_config_has_hysteresis_and_facility(monkeypatch):
     cfg = load_config("airpatrol.config.json")
     assert cfg["floor_c"] == 9.0
     assert cfg["maintain_c"] == 14.0
-    assert cfg["reheat_c"] == 12.0
+    assert cfg["hysteresis_upper_c"] == 2.0
+    assert cfg["hysteresis_lower_c"] == 0.0
+    assert cfg["reheat_c"] == 12.0  # maintain − upper hysteresis
     assert cfg["min_on_minutes"] == 120
     assert cfg["min_off_minutes"] == 120
     assert "Raggarön" in cfg["facility_name"]
     assert cfg["latitude"] == 60.2
     assert cfg["report_branch"] == "main"
+
+
+def test_reheat_derived_from_upper_hysteresis(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("AIRPATROL_REHEAT_C", raising=False)
+    path = tmp_path / "cfg.json"
+    path.write_text(
+        json.dumps(
+            {
+                "maintain_c": 14,
+                "hysteresis_upper_c": 2,
+                "hysteresis_lower_c": 0,
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = load_config(path)
+    assert cfg["reheat_c"] == 12.0
+    assert cfg["hysteresis_lower_c"] == 0.0
 
 
 def test_missing_file_uses_defaults(tmp_path: Path, monkeypatch):

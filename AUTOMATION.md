@@ -64,7 +64,7 @@ GitHub’s `schedule` has been unreliable on this repo; leave it on as backup.
 1. Read AirPatrol status  
 2. Load `docs/controller_state.json`  
 3. Spot price vs last 24h → low/high  
-4. Decide using **`airpatrol.config.json`** (floor ≤9°C always heat; hysteresis reheat 12 / maintain 14; min on/off 120 except at floor)  
+4. Decide using **`airpatrol.config.json`** (span 9–14; upper hysteresis 2°C; lower hysteresis 0; min on/off 120)  
 5. Apply if needed  
 6. Append `docs/history.csv` (+ midnight savings)  
 7. Push `docs/` to **`main`** (Pages)

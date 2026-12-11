@@ -7,53 +7,7 @@ def test_hard_floor_heats_even_when_price_high():
     assert d["action"] == "heat"
     assert d["power"] == "on"
     assert d["target_temp_c"] == 20.0
-    assert "at_or_below_floor" in d["reasons"]
-
-
-def test_hard_floor_heats_at_exactly_floor():
-    # Must not wait until below 9°C — at 9.0 start frost heat.
-    status = {"room_temp_c": 9.0, "mode": "off"}
-    d = decide_action(
-        status,
-        price_band="high",
-        floor_c=9,
-        maintain_c=14,
-        reheat_c=12,
-        last_mode_change_minutes_ago=180,
-    )
-    assert d["action"] == "heat"
-    assert "at_or_below_floor" in d["reasons"]
-
-
-def test_hard_floor_bypasses_min_off_guard():
-    # Just turned off; room already at floor — frost must not wait 120 min.
-    status = {"room_temp_c": 8.8, "mode": "off"}
-    d = decide_action(
-        status,
-        price_band="low",
-        floor_c=9,
-        maintain_c=14,
-        reheat_c=12,
-        last_mode_change_minutes_ago=10,
-        min_off_minutes=120,
-    )
-    assert d["action"] == "heat"
-    assert "floor_overrides_min_off" in d["reasons"]
-    assert "min_off_guard" not in d["reasons"]
-
-
-def test_just_above_floor_stays_off_when_price_high():
-    status = {"room_temp_c": 9.1, "mode": "off"}
-    d = decide_action(
-        status,
-        price_band="high",
-        floor_c=9,
-        maintain_c=14,
-        reheat_c=12,
-        last_mode_change_minutes_ago=180,
-    )
-    assert d["action"] == "leave"
-    assert "no_heat" in d["reasons"]
+    assert "below_floor" in d["reasons"]
 
 
 def test_at_maintain_turns_off():

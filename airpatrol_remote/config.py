@@ -28,6 +28,9 @@ from .weather import DEFAULT_FACILITY_NAME, DEFAULT_LAT, DEFAULT_LON
 DEFAULT_CONFIG_PATH = Path("airpatrol.config.json")
 
 # Built-in defaults — also the schema of keys we understand.
+# Span is floor_c … maintain_c. Hysteresis deltas:
+#   hysteresis_upper_c — degrees below maintain before a new low-price boost
+#   hysteresis_lower_c — reserved (0 = no extra band above floor)
 DEFAULTS: dict[str, Any] = {
     "unit_id": None,
     "price_area": "SE3",
@@ -35,7 +38,9 @@ DEFAULTS: dict[str, Any] = {
     "price_high_percentile": 50.0,
     "floor_c": 9.0,
     "maintain_c": 14.0,
-    "reheat_c": None,  # filled as maintain − hysteresis when still None
+    "hysteresis_upper_c": DEFAULT_HYSTERESIS_C,
+    "hysteresis_lower_c": 0.0,
+    "reheat_c": None,  # optional override; else maintain − hysteresis_upper_c
     "boost_temp_c": 20.0,
     "heat_rise_c_per_hour": DEFAULT_HEAT_RISE_C_PER_HOUR,
     "min_on_minutes": DEFAULT_MIN_ON_MINUTES,
@@ -74,6 +79,8 @@ _FLOAT_KEYS = {
     "price_high_percentile",
     "floor_c",
     "maintain_c",
+    "hysteresis_upper_c",
+    "hysteresis_lower_c",
     "reheat_c",
     "boost_temp_c",
     "heat_rise_c_per_hour",
@@ -144,8 +151,14 @@ def _normalize(cfg: dict[str, Any]) -> dict[str, Any]:
         text = str(unit).strip()
         out["unit_id"] = text or None
 
+    if out.get("hysteresis_upper_c") is None:
+        out["hysteresis_upper_c"] = float(DEFAULT_HYSTERESIS_C)
+    if out.get("hysteresis_lower_c") is None:
+        out["hysteresis_lower_c"] = 0.0
+
+    # Reheat trip = maintain − upper hysteresis (lower hysteresis stays 0 for now).
     if out.get("reheat_c") is None:
-        out["reheat_c"] = float(out["maintain_c"]) - DEFAULT_HYSTERESIS_C
+        out["reheat_c"] = float(out["maintain_c"]) - float(out["hysteresis_upper_c"])
 
     for path_key in ("state_path", "docs_dir", "report_branch", "price_area"):
         if out.get(path_key) is not None:
