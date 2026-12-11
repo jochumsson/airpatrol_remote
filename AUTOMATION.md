@@ -27,19 +27,17 @@ Open: https://cursor.com/automations/097ef480-f3d7-11f1-a83f-1254d1a6b4db
 (optional if accepted: `CRON_TZ=Europe/Stockholm 5,35 * * * *`)
 
 4. **Model:** cheapest Composer  
-5. **Secrets** (Automation / Cloud env): `AIRPATROL_EMAIL`, `AIRPATROL_PASSWORD`  
+5. **Secrets** (Automation / Cloud env): `AIRPATROL_EMAIL`, `AIRPATROL_PASSWORD` only  
 6. **Prompt** (replace entirely with this — command-only):
 
 ```text
 Run exactly these commands. Do not analyze. Reply with one line only: ACTION=<heat|off|leave> SAVED_TODAY=<yes|no>.
 
 python3 -m venv .venv && . .venv/bin/activate && pip -q install -r requirements.txt
-export AIRPATROL_STATE_PATH=docs/controller_state.json
-export AIRPATROL_REPORT_BRANCH=main
 python -m airpatrol_remote decide --apply --publish-report
 ```
 
-Keep the `AIRPATROL_STATE_PATH` export (or rely on the code default `docs/controller_state.json`). Without that file, Cursor trusts a heat-spiked sensor (~18°C) and turns heat off wrongly.
+Non-secret settings (floor / hysteresis / min on-off / facility / paths) come from **`airpatrol.config.json`** on `main`. State persists via `state_path` there (`docs/controller_state.json`).
 
 7. Save. Prefer waiting for the scheduled `:05`/`:35` run over another Test (Tests can race a just-started heat cycle).
 
@@ -66,7 +64,7 @@ GitHub’s `schedule` has been unreliable on this repo; leave it on as backup.
 1. Read AirPatrol status  
 2. Load `docs/controller_state.json`  
 3. Spot price vs last 24h → low/high  
-4. Decide: floor **9°C** / hysteresis upper (maintain) **14°C** / lower (reheat) **12°C**; min on/off **120** min  
+4. Decide using **`airpatrol.config.json`** (defaults: floor 9 / maintain 14 / reheat 12; min on/off 120)  
 5. Apply if needed  
 6. Append `docs/history.csv` (+ midnight savings)  
 7. Push `docs/` to **`main`** (Pages)

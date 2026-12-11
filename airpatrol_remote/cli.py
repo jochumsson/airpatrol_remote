@@ -14,27 +14,14 @@ from aiohttp import ClientSession
 from dotenv import load_dotenv
 
 from .client import UNIT_MIN_SETPOINT_C, connect, get_status, set_climate
-from .decide import (
-    DEFAULT_MIN_OFF_MINUTES,
-    DEFAULT_MIN_ON_MINUTES,
-    decide_action,
-)
+from .config import default_config_path, load_config
+from .decide import decide_action
 from .prices import fetch_current_spot_sek
 from .report import ensure_docs, publish_docs, record_decision
-from .savings import (
-    DEFAULT_PRICE_SURCHARGE_SEK,
-    DEFAULT_PUMP_KW,
-    maybe_compute_previous_day_savings,
-)
+from .savings import maybe_compute_previous_day_savings
 from .state import load_state, minutes_since, save_state
-from .thermal import DEFAULT_HEAT_RISE_C_PER_HOUR, apply_decision_to_state
-from .weather import (
-    DEFAULT_FACILITY_NAME,
-    DEFAULT_LAT,
-    DEFAULT_LON,
-    facility_name,
-    fetch_outdoor_weather,
-)
+from .thermal import apply_decision_to_state
+from .weather import fetch_outdoor_weather
 
 
 def _env(name: str, default: str | None = None) -> str | None:
@@ -44,13 +31,6 @@ def _env(name: str, default: str | None = None) -> str | None:
         return default
     text = raw.strip()
     return text if text else default
-
-
-def _env_float(name: str, default: float | None = None) -> float | None:
-    raw = _env(name)
-    if raw is None:
-        return default
-    return float(raw)
 
 
 def _credentials() -> tuple[str, str]:
@@ -64,12 +44,33 @@ def _credentials() -> tuple[str, str]:
     return email, password
 
 
-def _unit_id(explicit: str | None) -> str | None:
-    return (explicit or _env("AIRPATROL_UNIT_ID") or "").strip() or None
+def _unit_id(explicit: str | None, cfg: dict[str, Any]) -> str | None:
+    if explicit is not None and str(explicit).strip():
+        return str(explicit).strip()
+    configured = cfg.get("unit_id")
+    if configured is not None and str(configured).strip():
+        return str(configured).strip()
+    return None
 
 
 def _print_json(data: Any) -> None:
     print(json.dumps(data, indent=2, sort_keys=True))
+
+
+def _parse_args(argv: list[str] | None) -> tuple[argparse.Namespace, dict[str, Any]]:
+    """Load config first so argparse defaults mirror airpatrol.config.json."""
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument(
+        "--config",
+        default=str(default_config_path()),
+        help=argparse.SUPPRESS,
+    )
+    pre_args, _ = pre.parse_known_args(argv)
+    cfg = load_config(pre_args.config)
+    parser = build_parser(cfg)
+    args = parser.parse_args(argv)
+    args.config_path = str(Path(pre_args.config))
+    return args, cfg
 
 
 async def _cmd_status(unit_id: str | None) -> int:
@@ -81,11 +82,14 @@ async def _cmd_status(unit_id: str | None) -> int:
     return 0
 
 
-async def _cmd_set(args: argparse.Namespace) -> int:
+async def _cmd_set(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
     email, password = _credentials()
-    unit_id = _unit_id(args.unit_id)
+    unit_id = _unit_id(args.unit_id, cfg)
     if not unit_id:
-        raise SystemExit("Pass --unit-id or set AIRPATROL_UNIT_ID")
+        raise SystemExit(
+            "Pass --unit-id, set unit_id in airpatrol.config.json, "
+            "or set AIRPATROL_UNIT_ID"
+        )
 
     async with ClientSession() as session:
         api = await connect(session, email, password)
@@ -103,14 +107,18 @@ async def _cmd_set(args: argparse.Namespace) -> int:
     return 0
 
 
-async def _cmd_decide(args: argparse.Namespace) -> int:
+async def _cmd_decide(args: argparse.Namespace, cfg: dict[str, Any]) -> int:
     email, password = _credentials()
-    unit_id = _unit_id(args.unit_id)
+    unit_id = _unit_id(args.unit_id, cfg)
     price_info: dict[str, Any] | None = None
     price = args.price
     price_band = args.price_band
     state_path = Path(args.state_path)
     state = load_state(state_path)
+
+    # publish_docs reads AIRPATROL_REPORT_BRANCH; seed from config when unset.
+    if not _env("AIRPATROL_REPORT_BRANCH") and cfg.get("report_branch"):
+        os.environ["AIRPATROL_REPORT_BRANCH"] = str(cfg["report_branch"])
 
     async with ClientSession() as session:
         if price_band is None and not args.no_fetch_price:
@@ -132,7 +140,8 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
             raise SystemExit("No AirPatrol units found on this account")
         if len(units) > 1 and not unit_id:
             raise SystemExit(
-                "Multiple units found; pass --unit-id or set AIRPATROL_UNIT_ID"
+                "Multiple units found; set unit_id in airpatrol.config.json "
+                "or pass --unit-id / AIRPATROL_UNIT_ID"
             )
         unit = units[0]
 
@@ -192,7 +201,7 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
                     session,
                     latitude=args.weather_lat,
                     longitude=args.weather_lon,
-                    name=args.facility_name or facility_name(),
+                    name=args.facility_name,
                 )
             price_for_report = {
                 **(price_info or {}),
@@ -234,6 +243,7 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
 
     _print_json(
         {
+            "config_path": getattr(args, "config_path", None),
             "status": unit,
             "price": price_info
             or ({"sek_per_kwh": price, "source": "cli"} if price is not None else None),
@@ -250,10 +260,20 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(cfg: dict[str, Any] | None = None) -> argparse.ArgumentParser:
+    cfg = cfg or load_config()
     parser = argparse.ArgumentParser(
         prog="airpatrol_remote",
-        description="Read and control AirPatrol WiFi units via the cloud API",
+        description=(
+            "Read and control AirPatrol WiFi units via the cloud API. "
+            "Non-secret defaults come from airpatrol.config.json "
+            "(override with --config or CLI flags). Secrets stay in env."
+        ),
+    )
+    parser.add_argument(
+        "--config",
+        default=str(default_config_path()),
+        help="Path to non-secret JSON config (default airpatrol.config.json)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -261,7 +281,10 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("--unit-id", help="Limit output to one unit id")
 
     set_p = sub.add_parser("set", help="Change mode / temperature / fan / swing")
-    set_p.add_argument("--unit-id", help="Unit id (or AIRPATROL_UNIT_ID)")
+    set_p.add_argument(
+        "--unit-id",
+        help="Unit id (or config unit_id / AIRPATROL_UNIT_ID)",
+    )
     set_p.add_argument("--power", choices=["on", "off"])
     set_p.add_argument("--mode", choices=["heat", "cool"])
     set_p.add_argument(
@@ -280,12 +303,14 @@ def build_parser() -> argparse.ArgumentParser:
     decide = sub.add_parser(
         "decide",
         help=(
-            "Hourly policy: keep above --floor; when price is low, start heat "
-            "only below --reheat and run until --maintain (hysteresis); "
-            "stay off when price is high unless below floor (optional apply)"
+            "Hourly policy from airpatrol.config.json: floor / reheat / maintain "
+            "hysteresis; optional apply"
         ),
     )
-    decide.add_argument("--unit-id", help="Unit id (or AIRPATROL_UNIT_ID)")
+    decide.add_argument(
+        "--unit-id",
+        help="Unit id (or config unit_id / AIRPATROL_UNIT_ID)",
+    )
     decide.add_argument(
         "--price",
         type=float,
@@ -300,20 +325,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     decide.add_argument(
         "--price-area",
-        default=_env("AIRPATROL_PRICE_AREA", "SE3"),
-        help="Nord Pool area SE1–SE4 when auto-fetching price (default SE3)",
+        default=cfg["price_area"],
+        help=f"Nord Pool area SE1–SE4 (config default {cfg['price_area']!r})",
     )
     decide.add_argument(
         "--price-low-percentile",
         type=float,
-        default=50.0,
-        help="Current price <= this percentile of last 24h => low (default 50)",
+        default=cfg["price_low_percentile"],
+        help="Current price <= this percentile of last 24h => low",
     )
     decide.add_argument(
         "--price-high-percentile",
         type=float,
-        default=50.0,
-        help="Current price >= this percentile of last 24h => high (default 50)",
+        default=cfg["price_high_percentile"],
+        help="Current price >= this percentile of last 24h => high",
     )
     decide.add_argument(
         "--no-fetch-price",
@@ -323,76 +348,69 @@ def build_parser() -> argparse.ArgumentParser:
     decide.add_argument(
         "--floor",
         type=float,
-        default=_env_float("AIRPATROL_FLOOR_C", 9.0),
-        help="Hard indoor floor °C — heat even if price is high (default 9)",
+        default=cfg["floor_c"],
+        help=f"Hard indoor floor °C (config default {cfg['floor_c']})",
     )
     decide.add_argument(
         "--maintain",
         type=float,
-        default=_env_float("AIRPATROL_MAINTAIN_C", 14.0),
+        default=cfg["maintain_c"],
         help=(
-            "Hysteresis upper °C — turn heat off at/above this "
-            "(default 14; env AIRPATROL_MAINTAIN_C)"
+            f"Hysteresis upper °C — turn heat off at/above this "
+            f"(config default {cfg['maintain_c']})"
         ),
     )
     decide.add_argument(
         "--reheat",
         type=float,
-        default=_env_float("AIRPATROL_REHEAT_C"),
+        default=cfg["reheat_c"],
         help=(
-            "Hysteresis lower °C — start a new low-price boost only below this "
-            "(default maintain−2 when unset; env AIRPATROL_REHEAT_C). "
-            "Set independently of --maintain."
+            f"Hysteresis lower °C — start a new low-price boost only below this "
+            f"(config default {cfg['reheat_c']})"
         ),
     )
     decide.add_argument(
         "--boost-temp",
         type=float,
-        default=20.0,
+        default=cfg["boost_temp_c"],
         help=(
-            f"Setpoint sent when heating (default 20, min {UNIT_MIN_SETPOINT_C:.0f}; "
-            "unit cannot hold 14°C as a setpoint)"
+            f"Setpoint sent when heating (config default {cfg['boost_temp_c']}, "
+            f"min {UNIT_MIN_SETPOINT_C:.0f})"
         ),
     )
     decide.add_argument(
         "--heat-rise-per-hour",
         type=float,
-        default=DEFAULT_HEAT_RISE_C_PER_HOUR,
+        default=cfg["heat_rise_c_per_hour"],
         help=(
             "Estimated house warm-up °C/hour while heating "
-            f"(default {DEFAULT_HEAT_RISE_C_PER_HOUR} for ~30 m²)"
+            f"(config default {cfg['heat_rise_c_per_hour']})"
         ),
     )
     decide.add_argument(
         "--state-path",
-        default=_env("AIRPATROL_STATE_PATH", "docs/controller_state.json"),
+        default=cfg["state_path"],
         help=(
             "JSON file for trusted temp / heat-run timing "
-            "(default docs/controller_state.json so Cursor/Actions persist on main)"
+            f"(config default {cfg['state_path']!r})"
         ),
     )
     decide.add_argument(
         "--min-on-minutes",
         type=int,
-        default=int(
-            _env("AIRPATROL_MIN_ON_MINUTES", str(DEFAULT_MIN_ON_MINUTES))
-            or DEFAULT_MIN_ON_MINUTES
-        ),
+        default=cfg["min_on_minutes"],
         help=(
             "Avoid turning off sooner than this after a change "
-            f"(default {DEFAULT_MIN_ON_MINUTES}; ~2 hourly cycles)"
+            f"(config default {cfg['min_on_minutes']})"
         ),
     )
     decide.add_argument(
         "--min-off-minutes",
         type=int,
-        default=int(
-            _env("AIRPATROL_MIN_OFF_MINUTES", str(DEFAULT_MIN_OFF_MINUTES))
-            or DEFAULT_MIN_OFF_MINUTES
-        ),
+        default=cfg["min_off_minutes"],
         help=(
             "Avoid turning on sooner than this after a change "
-            f"(default {DEFAULT_MIN_OFF_MINUTES}; ~2 hourly cycles)"
+            f"(config default {cfg['min_off_minutes']})"
         ),
     )
     decide.add_argument(
@@ -413,8 +431,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     decide.add_argument(
         "--docs-dir",
-        default=_env("AIRPATROL_DOCS_DIR", "docs"),
-        help="Directory for the public decision report (default docs/)",
+        default=cfg["docs_dir"],
+        help=f"Directory for the public decision report (config default {cfg['docs_dir']!r})",
     )
     decide.add_argument(
         "--no-record-report",
@@ -428,23 +446,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     decide.add_argument(
         "--facility-name",
-        default=_env("AIRPATROL_FACILITY_NAME", DEFAULT_FACILITY_NAME),
-        help=(
-            "Human-readable facility location for weather "
-            f"(default {DEFAULT_FACILITY_NAME!r})"
-        ),
+        default=cfg["facility_name"],
+        help=f"Facility location for weather (config default {cfg['facility_name']!r})",
     )
     decide.add_argument(
         "--weather-lat",
         type=float,
-        default=_env_float("AIRPATROL_LAT", DEFAULT_LAT),
-        help=f"Latitude for outdoor weather (default {DEFAULT_LAT}, Raggarön)",
+        default=cfg["latitude"],
+        help=f"Latitude for outdoor weather (config default {cfg['latitude']})",
     )
     decide.add_argument(
         "--weather-lon",
         type=float,
-        default=_env_float("AIRPATROL_LON", DEFAULT_LON),
-        help=f"Longitude for outdoor weather (default {DEFAULT_LON}, Raggarön)",
+        default=cfg["longitude"],
+        help=f"Longitude for outdoor weather (config default {cfg['longitude']})",
     )
     decide.add_argument(
         "--publish-report",
@@ -454,21 +469,19 @@ def build_parser() -> argparse.ArgumentParser:
     decide.add_argument(
         "--pump-kw",
         type=float,
-        default=_env_float("AIRPATROL_PUMP_KW", DEFAULT_PUMP_KW),
+        default=cfg["pump_kw"],
         help=(
             "Assumed electrical draw kW while heating, for SEK savings estimates "
-            f"(default {DEFAULT_PUMP_KW}; %% savings do not depend on this)"
+            f"(config default {cfg['pump_kw']})"
         ),
     )
     decide.add_argument(
         "--price-surcharge",
         type=float,
-        default=_env_float(
-            "AIRPATROL_PRICE_SURCHARGE_SEK", DEFAULT_PRICE_SURCHARGE_SEK
-        ),
+        default=cfg["price_surcharge_sek"],
         help=(
             "Added to spot SEK/kWh for savings (moms + nät/transfer approx; "
-            f"default {DEFAULT_PRICE_SURCHARGE_SEK})"
+            f"config default {cfg['price_surcharge_sek']})"
         ),
     )
     decide.add_argument(
@@ -487,19 +500,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     load_dotenv()
-    parser = build_parser()
-    args = parser.parse_args(argv)
+    args, cfg = _parse_args(argv)
 
     try:
         if args.command == "status":
-            return asyncio.run(_cmd_status(_unit_id(args.unit_id)))
+            return asyncio.run(_cmd_status(_unit_id(args.unit_id, cfg)))
         if args.command == "set":
-            return asyncio.run(_cmd_set(args))
+            return asyncio.run(_cmd_set(args, cfg))
         if args.command == "decide":
-            return asyncio.run(_cmd_decide(args))
+            return asyncio.run(_cmd_decide(args, cfg))
     except Exception as exc:  # noqa: BLE001 - CLI surface
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         return 1
 
-    parser.error(f"Unknown command {args.command}")
-    return 2
+    raise SystemExit(f"Unknown command {args.command}")

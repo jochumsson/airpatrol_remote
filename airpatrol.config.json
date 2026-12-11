@@ -1,0 +1,21 @@
+{
+  "unit_id": null,
+  "price_area": "SE3",
+  "price_low_percentile": 50.0,
+  "price_high_percentile": 50.0,
+  "floor_c": 9.0,
+  "maintain_c": 14.0,
+  "reheat_c": 12.0,
+  "boost_temp_c": 20.0,
+  "heat_rise_c_per_hour": 1.5,
+  "min_on_minutes": 120,
+  "min_off_minutes": 120,
+  "pump_kw": 1.0,
+  "price_surcharge_sek": 0.8,
+  "facility_name": "Raggarön, Roslagen, Sweden",
+  "latitude": 60.2,
+  "longitude": 18.6,
+  "state_path": "docs/controller_state.json",
+  "docs_dir": "docs",
+  "report_branch": "main"
+}
