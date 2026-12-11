@@ -14,7 +14,11 @@ from aiohttp import ClientSession
 from dotenv import load_dotenv
 
 from .client import UNIT_MIN_SETPOINT_C, connect, get_status, set_climate
-from .decide import decide_action
+from .decide import (
+    DEFAULT_MIN_OFF_MINUTES,
+    DEFAULT_MIN_ON_MINUTES,
+    decide_action,
+)
 from .prices import fetch_current_spot_sek
 from .report import ensure_docs, publish_docs, record_decision
 from .savings import (
@@ -42,7 +46,7 @@ def _env(name: str, default: str | None = None) -> str | None:
     return text if text else default
 
 
-def _env_float(name: str, default: float) -> float:
+def _env_float(name: str, default: float | None = None) -> float | None:
     raw = _env(name)
     if raw is None:
         return default
@@ -142,6 +146,7 @@ async def _cmd_decide(args: argparse.Namespace) -> int:
             price_sek_per_kwh=price,
             floor_c=args.floor,
             maintain_c=args.maintain,
+            reheat_c=args.reheat,
             boost_setpoint_c=args.boost_temp,
             min_on_minutes=args.min_on_minutes,
             min_off_minutes=args.min_off_minutes,
@@ -275,8 +280,9 @@ def build_parser() -> argparse.ArgumentParser:
     decide = sub.add_parser(
         "decide",
         help=(
-            "Hourly policy: keep above --floor, chase --maintain when price is "
-            "low, stay off when price is high (optional apply)"
+            "Hourly policy: keep above --floor; when price is low, start heat "
+            "only below --reheat and run until --maintain (hysteresis); "
+            "stay off when price is high unless below floor (optional apply)"
         ),
     )
     decide.add_argument("--unit-id", help="Unit id (or AIRPATROL_UNIT_ID)")
@@ -324,7 +330,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--maintain",
         type=float,
         default=_env_float("AIRPATROL_MAINTAIN_C", 14.0),
-        help="Soft maintain °C — heat when price is low (default 14)",
+        help=(
+            "Hysteresis upper °C — turn heat off at/above this "
+            "(default 14; env AIRPATROL_MAINTAIN_C)"
+        ),
+    )
+    decide.add_argument(
+        "--reheat",
+        type=float,
+        default=_env_float("AIRPATROL_REHEAT_C"),
+        help=(
+            "Hysteresis lower °C — start a new low-price boost only below this "
+            "(default maintain−2 when unset; env AIRPATROL_REHEAT_C). "
+            "Set independently of --maintain."
+        ),
     )
     decide.add_argument(
         "--boost-temp",
@@ -355,14 +374,26 @@ def build_parser() -> argparse.ArgumentParser:
     decide.add_argument(
         "--min-on-minutes",
         type=int,
-        default=45,
-        help="Avoid turning off sooner than this after a change (default 45)",
+        default=int(
+            _env("AIRPATROL_MIN_ON_MINUTES", str(DEFAULT_MIN_ON_MINUTES))
+            or DEFAULT_MIN_ON_MINUTES
+        ),
+        help=(
+            "Avoid turning off sooner than this after a change "
+            f"(default {DEFAULT_MIN_ON_MINUTES}; ~2 hourly cycles)"
+        ),
     )
     decide.add_argument(
         "--min-off-minutes",
         type=int,
-        default=30,
-        help="Avoid turning on sooner than this after a change (default 30)",
+        default=int(
+            _env("AIRPATROL_MIN_OFF_MINUTES", str(DEFAULT_MIN_OFF_MINUTES))
+            or DEFAULT_MIN_OFF_MINUTES
+        ),
+        help=(
+            "Avoid turning on sooner than this after a change "
+            f"(default {DEFAULT_MIN_OFF_MINUTES}; ~2 hourly cycles)"
+        ),
     )
     decide.add_argument(
         "--last-change-minutes-ago",
