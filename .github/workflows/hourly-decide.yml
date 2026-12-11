@@ -43,25 +43,16 @@ jobs:
         env:
           AIRPATROL_EMAIL: ${{ secrets.AIRPATROL_EMAIL }}
           AIRPATROL_PASSWORD: ${{ secrets.AIRPATROL_PASSWORD }}
-          # Optional secrets: only export when non-empty (blank secrets break floats).
-          AIRPATROL_PRICE_AREA: ${{ secrets.AIRPATROL_PRICE_AREA }}
-          AIRPATROL_PUMP_KW: ${{ secrets.AIRPATROL_PUMP_KW }}
-          AIRPATROL_PRICE_SURCHARGE_SEK: ${{ secrets.AIRPATROL_PRICE_SURCHARGE_SEK }}
+          # Optional: pin a unit if several on the account (also settable in airpatrol.config.json).
           AIRPATROL_UNIT_ID: ${{ secrets.AIRPATROL_UNIT_ID }}
-          AIRPATROL_REPORT_BRANCH: main
-          # Persist thermal anchors on main with the CSV publish (fresh
-          # runners have no disk history between hourly jobs).
-          AIRPATROL_STATE_PATH: docs/controller_state.json
         run: |
           set -euo pipefail
           test -n "${AIRPATROL_EMAIL:-}"
           test -n "${AIRPATROL_PASSWORD:-}"
-          # Drop empty optional env so CLI defaults apply.
-          for key in AIRPATROL_PRICE_AREA AIRPATROL_PUMP_KW AIRPATROL_PRICE_SURCHARGE_SEK AIRPATROL_UNIT_ID; do
-            if [ -z "${!key:-}" ]; then
-              unset "$key"
-            fi
-          done
+          if [ -z "${AIRPATROL_UNIT_ID:-}" ]; then
+            unset AIRPATROL_UNIT_ID
+          fi
           echo "event=${GITHUB_EVENT_NAME} schedule=${GITHUB_EVENT_PATH}"
           date -u
+          # Non-secret policy comes from airpatrol.config.json on main.
           python -m airpatrol_remote decide --apply --publish-report

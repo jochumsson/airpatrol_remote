@@ -20,6 +20,8 @@ cp .env.example .env
 
 Never commit `.env`.
 
+Non-secret policy lives in **`airpatrol.config.json`** (floor, hysteresis, min on/off, facility, savings, paths). Edit that file on `main` to change behaviour. Secrets stay in env only. Optional: `AIRPATROL_CONFIG=/path/to.json` or `--config`.
+
 ## Commands
 
 ### Status
@@ -48,7 +50,7 @@ python -m airpatrol_remote decide --apply --dry-run
 python -m airpatrol_remote decide --price 0.70 --apply --dry-run
 ```
 
-Environment variables: `AIRPATROL_EMAIL`, `AIRPATROL_PASSWORD`, optional `AIRPATROL_UNIT_ID`, optional `AIRPATROL_PRICE_AREA` (SE1–SE4).
+Secrets: `AIRPATROL_EMAIL`, `AIRPATROL_PASSWORD`. Everything else defaults from `airpatrol.config.json` (CLI flags still override for one-offs).
 
 ## Cursor Automation (cost test)
 
@@ -88,7 +90,7 @@ Designed for one wake-up per hour:
 | Expensive | current spot > **median of last 24h** | Above floor → **do not heat** / turn off |
 | Min on / off | `--min-on-minutes 120` / `--min-off-minutes 120` | Avoid mode flips sooner than ~2 hourly decide cycles |
 
-`--maintain` and `--reheat` are separate knobs (`AIRPATROL_MAINTAIN_C` / `AIRPATROL_REHEAT_C`). If `--reheat` is omitted it defaults to maintain−2°C. Low/high are **relative to the last 24 hours** of SE spot prices (not fixed SEK/kWh). Optional `--price-low-percentile` / `--price-high-percentile` (default 50/50) can open a mid band.
+Tune the band in `airpatrol.config.json` via `maintain_c` / `reheat_c` (independent upper/lower). If `reheat_c` is omitted it defaults to maintain−2°C. Low/high are **relative to the last 24 hours** of SE spot prices (not fixed SEK/kWh).
 
 Idle is always **power off**. The unit’s minimum setpoint is ~16°C, so we never try to “set 14°C” on the device.
 
@@ -98,14 +100,14 @@ AirPatrol’s room reading spikes when warm air hits the controller. The control
 
 - **Trusts the sensor while the unit is off** (after a short post-heat settle)
 - **While heating**, estimates room temp from the last trusted off reading + `--heat-rise-per-hour` (default **1.5°C/h**, ~30 m²)
-- Persists anchors in `docs/controller_state.json` between runs (override with `AIRPATROL_STATE_PATH`). That file is published to `main` with the decision report so the next Cursor/Actions run reloads trusted temp / heat-start time.
+- Persists anchors in `docs/controller_state.json` between runs (`state_path` in config). That file is published to `main` with the decision report so the next Cursor/Actions run reloads trusted temp / heat-start time.
 
 Example: trusted 13°C at heat start, 30 minutes later → estimate ≈ 13.75°C even if the sensor says 24°C.
 
 ## Decision report (CSV + GitHub Pages)
 
 Every `decide` run appends one row to **`docs/history.csv`** (Excel / Power Query / sheets friendly), including outdoor weather from Open-Meteo (`outdoor_c`, `weather`, `wind_ms`).  
-Facility weather location defaults to **Raggarön, Roslagen** (`AIRPATROL_FACILITY_NAME`, `AIRPATROL_LAT`, `AIRPATROL_LON`).  
+Facility weather location defaults to **Raggarön, Roslagen** (`facility_name` / `latitude` / `longitude` in config).  
 `docs/index.html` is only a viewer for the **latest ~48 rows** (~2 days hourly). Full history stays in the CSV.
 
 ```bash
@@ -119,7 +121,7 @@ python -m airpatrol_remote decide --apply --dry-run --publish-report
 Then enable **GitHub Pages**: Settings → Pages → branch **`main`** → folder **`/docs`** (not `/`).  
 Page: `https://<user>.github.io/airpatrol_remote/` · raw CSV: `.../history.csv`
 
-`--publish-report` commits `docs/` and pushes to **`main`** by default (`AIRPATROL_REPORT_BRANCH`), so Cursor Automations on throwaway agent branches still update GitHub Pages. No secrets in the CSV.
+`--publish-report` commits `docs/` and pushes to **`main`** by default (`report_branch` in config), so Cursor Automations on throwaway agent branches still update GitHub Pages. No secrets in the CSV.
 
 ### Daily savings (midnight)
 
