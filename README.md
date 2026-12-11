@@ -83,14 +83,14 @@ Designed for one wake-up per hour:
 
 | Rule | Default | Behavior |
 |------|---------|----------|
-| Hard floor | `--floor 9` | Room &lt; 9°C → **heat now**, even if price is high |
-| Hysteresis upper | `--maintain 14` | Room ≥ 14°C → **power off** (idle) |
-| Hysteresis lower | `--reheat 12` | Start a new low-price boost only when room &lt; 12°C |
-| Cheap heat | current spot ≤ **median of last 24h** | Below reheat → **heat** (boost `--boost-temp 20`); between reheat and maintain stay off if already idle |
+| Hard floor | `floor_c` 9 | Room ≤ 9°C → **heat now** (frost). Wins over price, hysteresis, and min-off |
+| Hysteresis lower | `reheat_c` 12 | Start a new low-price boost only when room &lt; 12°C (must stay **above** floor) |
+| Hysteresis upper | `maintain_c` 14 | Room ≥ 14°C → **power off** (idle) |
+| Cheap heat | current spot ≤ **median of last 24h** | Below reheat → **heat** (boost 20°C); between reheat and maintain stay off if already idle |
 | Expensive | current spot > **median of last 24h** | Above floor → **do not heat** / turn off |
-| Min on / off | `--min-on-minutes 120` / `--min-off-minutes 120` | Avoid mode flips sooner than ~2 hourly decide cycles |
+| Min on / off | 120 / 120 | Avoid mode flips sooner than ~2 hourly cycles (**not** applied at the hard floor) |
 
-Tune the band in `airpatrol.config.json` via `maintain_c` / `reheat_c` (independent upper/lower). If `reheat_c` is omitted it defaults to maintain−2°C. Low/high are **relative to the last 24 hours** of SE spot prices (not fixed SEK/kWh).
+Band order is fixed: **floor &lt; reheat ≤ maintain**. Never set `reheat_c` down to 9 — that would collapse frost into economy hysteresis. Tune in `airpatrol.config.json`. Low/high are **relative to the last 24 hours** of SE spot prices.
 
 Idle is always **power off**. The unit’s minimum setpoint is ~16°C, so we never try to “set 14°C” on the device.
 

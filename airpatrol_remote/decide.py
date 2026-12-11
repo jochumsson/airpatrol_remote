@@ -1,12 +1,16 @@
 """Hourly frost/economy policy for AirPatrol.
 
 Requirements this module encodes:
-- Keep the house above ``floor_c`` (default 9°C) — heat even if price is high.
-- When price is low, heat up to ``maintain_c`` (default 14°C), but only
-  *start* a new boost once effective falls to ``reheat_c`` (default 12°C).
-  That hysteresis stops hourly on/off chatter around the upper bound.
-- Do not heat when price is high, unless below the hard floor.
-- Prefer runs of at least ~2 decide cycles (default min on/off 120 min).
+- Hard floor ``floor_c`` (default 9°C): room must not go below this. At or
+  under the floor we heat immediately — price, hysteresis, and min-off do
+  not apply (frost protection always wins).
+- Hysteresis band above the floor: ``reheat_c`` < ``maintain_c`` (defaults
+  12°C / 14°C). Turn off at/above maintain; only *start* a new low-price
+  boost once effective is below reheat. ``reheat_c`` must stay strictly
+  above ``floor_c`` so economy cycling never replaces frost protection.
+- Do not heat when price is high, unless at/under the hard floor.
+- Prefer runs of at least ~2 decide cycles (default min on/off 120 min),
+  except when the hard floor is breached.
 - Idle means power OFF. The unit's setpoint floor is ~16°C, so we never
   "park" at 14°C on the device; we boost (default 20°C) or turn off.
 
@@ -51,8 +55,10 @@ def decide_action(
     ``price_band`` must be relative to the last 24h spot window:
     ``low`` / ``mid`` / ``high`` / ``unknown``. Absolute SEK thresholds are not used.
 
-    Hysteresis: turn off at/above ``maintain_c``; only start a new low-price
-    boost once effective is below ``reheat_c`` (default maintain − 2°C).
+    Boundaries (low → high): floor (hard) < reheat (hysteresis lower) <=
+    maintain (hysteresis upper). Floor is absolute; hysteresis only applies
+    above it. Turn off at/above ``maintain_c``; start a new low-price boost
+    only below ``reheat_c`` (default maintain − 2°C).
     """
     if target_temp_c is not None:
         boost_setpoint_c = target_temp_c
@@ -66,8 +72,9 @@ def decide_action(
         raise ValueError("maintain_c must be greater than floor_c")
     if not (floor_c < reheat_c <= maintain_c):
         raise ValueError(
-            "reheat_c must satisfy floor_c < reheat_c <= maintain_c "
-            f"(got floor={floor_c}, reheat={reheat_c}, maintain={maintain_c})"
+            "reheat_c must stay strictly above floor_c and at/below maintain_c "
+            f"(got floor={floor_c}, reheat={reheat_c}, maintain={maintain_c}). "
+            "Hysteresis lower must not replace the hard 9°C frost floor."
         )
     if boost_setpoint_c < UNIT_MIN_SETPOINT_C:
         raise ValueError(
@@ -123,36 +130,27 @@ def decide_action(
         )
     price_band = band
 
-    # 1) Hard floor: always heat, even when price is high.
-    if room < floor_c:
-        blocked = _short_cycle_block(
-            on=on,
-            want_on=True,
-            last_mode_change_minutes_ago=last_mode_change_minutes_ago,
-            min_on_minutes=min_on_minutes,
-            min_off_minutes=min_off_minutes,
-            reasons=reasons,
-            thermal=thermal,
-        )
-        if blocked:
-            return blocked
+    # 1) Hard floor: never allow room below floor_c. Frost wins over price,
+    #    hysteresis, and min-off (we still respect min-on only when already
+    #    heating with the right setpoint — no need to re-send).
+    if room <= floor_c:
         if on and _setpoint_ok(status, boost_setpoint_c):
             return _decision(
                 "leave",
                 reason=(
-                    f"Effective {room:.1f}C is below hard floor {floor_c:.1f}C; "
+                    f"Effective {room:.1f}C is at/under hard floor {floor_c:.1f}C; "
                     "already heating"
                 ),
-                reasons=reasons + ["below_floor", "already_heating"],
+                reasons=reasons + ["at_or_below_floor", "already_heating"],
                 thermal=thermal,
             )
         return _heat(
             boost_setpoint_c,
             reason=(
-                f"Effective {room:.1f}C < hard floor {floor_c:.1f}C; "
-                f"heat now (price band={price_band})"
+                f"Effective {room:.1f}C <= hard floor {floor_c:.1f}C; "
+                f"heat now (frost protection; price band={price_band})"
             ),
-            reasons=reasons + ["below_floor", "price_override"],
+            reasons=reasons + ["at_or_below_floor", "floor_overrides_min_off"],
             thermal=thermal,
         )
 
