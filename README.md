@@ -82,11 +82,13 @@ Designed for one wake-up per hour:
 | Rule | Default | Behavior |
 |------|---------|----------|
 | Hard floor | `--floor 9` | Room &lt; 9°C → **heat now**, even if price is high |
-| Maintain | `--maintain 14` | Room ≥ 14°C → **power off** (idle) |
-| Cheap heat | current spot ≤ **median of last 24h** | 9–14°C → **heat** (boost `--boost-temp 20`) |
+| Hysteresis upper | `--maintain 14` | Room ≥ 14°C → **power off** (idle) |
+| Hysteresis lower | `--reheat 12` | Start a new low-price boost only when room &lt; 12°C |
+| Cheap heat | current spot ≤ **median of last 24h** | Below reheat → **heat** (boost `--boost-temp 20`); between reheat and maintain stay off if already idle |
 | Expensive | current spot > **median of last 24h** | Above floor → **do not heat** / turn off |
+| Min on / off | `--min-on-minutes 120` / `--min-off-minutes 120` | Avoid mode flips sooner than ~2 hourly decide cycles |
 
-Low/high are **relative to the last 24 hours** of SE spot prices (not fixed SEK/kWh). Optional `--price-low-percentile` / `--price-high-percentile` (default 50/50) can open a mid band. Defaults suit an unused summer house (wider cheap-heat buffer).
+`--maintain` and `--reheat` are separate knobs (`AIRPATROL_MAINTAIN_C` / `AIRPATROL_REHEAT_C`). If `--reheat` is omitted it defaults to maintain−2°C. Low/high are **relative to the last 24 hours** of SE spot prices (not fixed SEK/kWh). Optional `--price-low-percentile` / `--price-high-percentile` (default 50/50) can open a mid band.
 
 Idle is always **power off**. The unit’s minimum setpoint is ~16°C, so we never try to “set 14°C” on the device.
 

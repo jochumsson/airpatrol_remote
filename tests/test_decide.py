@@ -23,28 +23,85 @@ def test_at_maintain_leave_when_already_off():
     assert d["action"] == "leave"
 
 
-def test_between_floor_and_maintain_heats_when_price_low():
+def test_below_reheat_heats_when_price_low():
     status = {"room_temp_c": 11.0, "mode": "off"}
     d = decide_action(
         status,
         price_band="low",
         floor_c=9,
         maintain_c=14,
+        reheat_c=12,
     )
     assert d["action"] == "heat"
     assert d["target_temp_c"] == 20.0
 
 
-def test_between_floor_and_maintain_no_heat_when_price_high():
+def test_hysteresis_hold_off_between_reheat_and_maintain():
+    # Last night's chatter case: 13.6°C, price low, unit off → must NOT restart.
+    status = {"room_temp_c": 13.6, "mode": "off"}
+    d = decide_action(
+        status,
+        price_band="low",
+        floor_c=9,
+        maintain_c=14,
+        reheat_c=12,
+        last_mode_change_minutes_ago=180,
+    )
+    assert d["action"] == "leave"
+    assert "hysteresis_hold_off" in d["reasons"]
+
+
+def test_hysteresis_continues_existing_heat_until_maintain():
+    status = {"room_temp_c": 13.2, "mode": "heat", "target_temp_c": 20.0}
+    d = decide_action(
+        status,
+        price_band="low",
+        floor_c=9,
+        maintain_c=14,
+        reheat_c=12,
+        last_mode_change_minutes_ago=180,
+    )
+    assert d["action"] == "leave"
+    assert "continue_existing_heat" in d["reasons"]
+
+
+def test_below_reheat_no_heat_when_price_high():
     status = {"room_temp_c": 11.0, "mode": "off"}
     d = decide_action(
         status,
         price_band="high",
         floor_c=9,
         maintain_c=14,
+        reheat_c=12,
     )
     assert d["action"] == "leave"
     assert "no_heat" in d["reasons"]
+
+
+def test_hysteresis_upper_and_lower_are_independent():
+    # Wider band: off at 15°C, restart only below 11°C.
+    status = {"room_temp_c": 12.5, "mode": "off"}
+    d = decide_action(
+        status,
+        price_band="low",
+        floor_c=9,
+        maintain_c=15,
+        reheat_c=11,
+        last_mode_change_minutes_ago=180,
+    )
+    assert d["action"] == "leave"
+    assert "hysteresis_hold_off" in d["reasons"]
+
+    status_cold = {"room_temp_c": 10.5, "mode": "off"}
+    d2 = decide_action(
+        status_cold,
+        price_band="low",
+        floor_c=9,
+        maintain_c=15,
+        reheat_c=11,
+        last_mode_change_minutes_ago=180,
+    )
+    assert d2["action"] == "heat"
 
 
 def test_price_high_stops_existing_heat_above_floor():

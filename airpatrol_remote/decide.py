@@ -2,8 +2,11 @@
 
 Requirements this module encodes:
 - Keep the house above ``floor_c`` (default 9°C) — heat even if price is high.
-- Try to maintain ``maintain_c`` (default 14°C) — heat when price is low.
+- When price is low, heat up to ``maintain_c`` (default 14°C), but only
+  *start* a new boost once effective falls to ``reheat_c`` (default 12°C).
+  That hysteresis stops hourly on/off chatter around the upper bound.
 - Do not heat when price is high, unless below the hard floor.
+- Prefer runs of at least ~2 decide cycles (default min on/off 120 min).
 - Idle means power OFF. The unit's setpoint floor is ~16°C, so we never
   "park" at 14°C on the device; we boost (default 20°C) or turn off.
 
@@ -20,6 +23,9 @@ from .thermal import DEFAULT_HEAT_RISE_C_PER_HOUR, estimate_room_temp
 
 # AirPatrol WiFi rejects / clamps setpoints below this.
 UNIT_MIN_SETPOINT_C = 16.0
+DEFAULT_HYSTERESIS_C = 2.0
+DEFAULT_MIN_ON_MINUTES = 120
+DEFAULT_MIN_OFF_MINUTES = 120
 
 
 def decide_action(
@@ -29,9 +35,10 @@ def decide_action(
     price_sek_per_kwh: float | None = None,
     floor_c: float = 9.0,
     maintain_c: float = 14.0,
+    reheat_c: float | None = None,
     boost_setpoint_c: float = 20.0,
-    min_on_minutes: int = 45,
-    min_off_minutes: int = 30,
+    min_on_minutes: int = DEFAULT_MIN_ON_MINUTES,
+    min_off_minutes: int = DEFAULT_MIN_OFF_MINUTES,
     last_mode_change_minutes_ago: int | None = None,
     state: dict[str, Any] | None = None,
     heat_rise_c_per_hour: float = DEFAULT_HEAT_RISE_C_PER_HOUR,
@@ -43,14 +50,25 @@ def decide_action(
 
     ``price_band`` must be relative to the last 24h spot window:
     ``low`` / ``mid`` / ``high`` / ``unknown``. Absolute SEK thresholds are not used.
+
+    Hysteresis: turn off at/above ``maintain_c``; only start a new low-price
+    boost once effective is below ``reheat_c`` (default maintain − 2°C).
     """
     if target_temp_c is not None:
         boost_setpoint_c = target_temp_c
     if heat_below_c is not None:
         maintain_c = heat_below_c
 
+    if reheat_c is None:
+        reheat_c = maintain_c - DEFAULT_HYSTERESIS_C
+
     if maintain_c <= floor_c:
         raise ValueError("maintain_c must be greater than floor_c")
+    if not (floor_c < reheat_c <= maintain_c):
+        raise ValueError(
+            "reheat_c must satisfy floor_c < reheat_c <= maintain_c "
+            f"(got floor={floor_c}, reheat={reheat_c}, maintain={maintain_c})"
+        )
     if boost_setpoint_c < UNIT_MIN_SETPOINT_C:
         raise ValueError(
             f"boost_setpoint_c must be >= {UNIT_MIN_SETPOINT_C} "
@@ -77,7 +95,7 @@ def decide_action(
     reasons: list[str] = [
         f"effective={_fmt(room)} sensor={_fmt(sensor)} "
         f"thermal={thermal.get('source')} "
-        f"floor={floor_c:.1f} maintain={maintain_c:.1f} "
+        f"floor={floor_c:.1f} reheat={reheat_c:.1f} maintain={maintain_c:.1f} "
         f"boost={boost_setpoint_c:.1f} mode={mode}"
     ]
     if thermal.get("hours_heating"):
@@ -171,7 +189,55 @@ def decide_action(
             thermal=thermal,
         )
 
-    # 3) Between floor and maintain: price decides.
+    # 3) Hysteresis band [reheat, maintain): do not start a new boost.
+    #    If already heating and price is low, keep going until maintain.
+    if room >= reheat_c:
+        reasons.append(
+            f"hysteresis_band reheat={reheat_c:.1f} maintain={maintain_c:.1f}"
+        )
+        if on:
+            if price_band == "high":
+                blocked = _short_cycle_block(
+                    on=on,
+                    want_on=False,
+                    last_mode_change_minutes_ago=last_mode_change_minutes_ago,
+                    min_on_minutes=min_on_minutes,
+                    min_off_minutes=min_off_minutes,
+                    reasons=reasons,
+                    thermal=thermal,
+                )
+                if blocked:
+                    return blocked
+                return _decision(
+                    "off",
+                    power="off",
+                    reason=(
+                        f"Price is high and effective {room:.1f}C is above floor "
+                        f"{floor_c:.1f}C; turn off"
+                    ),
+                    reasons=reasons + ["price_high_stop"],
+                    thermal=thermal,
+                )
+            return _decision(
+                "leave",
+                reason=(
+                    f"Effective {room:.1f}C still below maintain {maintain_c:.1f}C; "
+                    "leaving current heat run until maintain"
+                ),
+                reasons=reasons + ["continue_existing_heat", "hysteresis"],
+                thermal=thermal,
+            )
+        return _decision(
+            "leave",
+            reason=(
+                f"Effective {room:.1f}C is between reheat {reheat_c:.1f}C and "
+                f"maintain {maintain_c:.1f}C; hysteresis keeps unit off"
+            ),
+            reasons=reasons + ["hysteresis_hold_off"],
+            thermal=thermal,
+        )
+
+    # 4) Between floor and reheat: price decides whether to start/keep heat.
     want_heat = price_band == "low"
     if price_band == "high":
         reasons.append("price_high_skip_maintain")
@@ -197,7 +263,7 @@ def decide_action(
             return _decision(
                 "leave",
                 reason=(
-                    f"Effective {room:.1f}C < maintain {maintain_c:.1f}C; "
+                    f"Effective {room:.1f}C < reheat {reheat_c:.1f}C; "
                     "price low and already heating"
                 ),
                 reasons=reasons + ["already_heating"],
@@ -206,8 +272,8 @@ def decide_action(
         return _heat(
             boost_setpoint_c,
             reason=(
-                f"Effective {room:.1f}C < maintain {maintain_c:.1f}C and price is low; "
-                f"boost to {boost_setpoint_c:.1f}C"
+                f"Effective {room:.1f}C < reheat {reheat_c:.1f}C and price is low; "
+                f"boost to {boost_setpoint_c:.1f}C (maintain {maintain_c:.1f}C)"
             ),
             reasons=reasons,
             thermal=thermal,
@@ -238,8 +304,8 @@ def decide_action(
     return _decision(
         "leave",
         reason=(
-            f"Effective {room:.1f}C is between floor {floor_c:.1f}C and maintain "
-            f"{maintain_c:.1f}C but price band is {price_band}; staying off"
+            f"Effective {room:.1f}C is between floor {floor_c:.1f}C and reheat "
+            f"{reheat_c:.1f}C but price band is {price_band}; staying off"
         ),
         reasons=reasons + ["no_heat"],
         thermal=thermal,
