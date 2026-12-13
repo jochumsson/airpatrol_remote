@@ -1,14 +1,14 @@
 {
-  "heat_started_at": "2026-12-13T03:12:33.170804+00:00",
-  "last_change_at": "2026-12-13T03:12:33.170804+00:00",
+  "heat_started_at": null,
+  "last_change_at": "2026-12-13T06:14:26.077829+00:00",
   "last_daily_savings_day": "2026-12-12",
-  "last_effective_temp_c": 14.549999999999999,
-  "last_mode": "heat",
-  "last_sensor_temp_c": 26.2,
+  "last_effective_temp_c": 16.125,
+  "last_mode": "off",
+  "last_sensor_temp_c": 23.42,
   "last_thermal_source": "estimated_while_heating",
   "last_trusted_at": "2026-12-13T03:12:31.729332+00:00",
   "last_trusted_temp_c": 11.6,
-  "temp_at_heat_start_c": 11.6,
+  "temp_at_heat_start_c": null,
   "unit_id": "47176",
-  "updated_at": "2026-12-13T05:10:55.103005+00:00"
+  "updated_at": "2026-12-13T06:14:26.077856+00:00"
 }
